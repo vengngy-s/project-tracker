@@ -21,11 +21,9 @@ Open http://localhost:5173 and sign in as `admin@example.com`, `manager@example.
 Every push to `main` starts `.github/workflows/deploy.yml`. It runs the tests, then updates everything on Appwrite: database, server function and website. Your records are kept. Until the settings below exist, it runs the tests only.
 
 ### One-time setup
-1. Sign up at https://cloud.appwrite.io and create a project. Copy its **Project ID** and **API endpoint**.
+1. The Appwrite project already exists. Its ID and endpoint are in `.github/workflows/deploy.yml`. To use another project, change them there.
 2. In that project, create an **API key** with read and write scopes for: databases, tables, columns, indexes, rows, users, functions, sites, rules and platforms.
-3. In this GitHub repository, open **Settings > Secrets and variables > Actions**.
-   - **Variables** tab: `VITE_APPWRITE_ENDPOINT`, `VITE_APPWRITE_PROJECT_ID`
-   - **Secrets** tab: `APPWRITE_API_KEY`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` (your first sign-in, at least 8 characters)
+3. In this GitHub repository, open **Settings > Secrets and variables > Actions > Secrets** and add `APPWRITE_API_KEY`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` (your first sign-in, at least 8 characters)
 4. Open **Actions > Test and publish > Run workflow**. The finished run shows your web address.
 
 After the first successful run, delete the `ADMIN_PASSWORD` and `ADMIN_EMAIL` secrets. They are only used to create the first administrator. If the API key expires, make a new one and replace the secret.

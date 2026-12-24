@@ -27,14 +27,15 @@ jobs:
       - run: npm run build
       - name: Publish to Appwrite
         env:
-          VITE_APPWRITE_ENDPOINT: ${{ vars.VITE_APPWRITE_ENDPOINT }}
-          VITE_APPWRITE_PROJECT_ID: ${{ vars.VITE_APPWRITE_PROJECT_ID }}
+          # Not secret: every visitor's browser receives these two.
+          VITE_APPWRITE_ENDPOINT: https://sgp.cloud.appwrite.io/v1
+          VITE_APPWRITE_PROJECT_ID: 6b2cd765003d311fad32
           APPWRITE_API_KEY: ${{ secrets.APPWRITE_API_KEY }}
           ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
         run: |
-          if [ -z "$VITE_APPWRITE_ENDPOINT" ] || [ -z "$VITE_APPWRITE_PROJECT_ID" ] || [ -z "$APPWRITE_API_KEY" ]; then
-            echo "::warning::Tests passed, but nothing was published. Add the Appwrite settings listed in README.md first."
+          if [ -z "$APPWRITE_API_KEY" ]; then
+            echo "::warning::Tests passed, but nothing was published. Add the APPWRITE_API_KEY secret first. See README.md."
             exit 0
           fi
           npm run deploy
