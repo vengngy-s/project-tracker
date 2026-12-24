@@ -153,11 +153,14 @@ async function website() {
   await waitFor('website', () => sites.getDeployment({ siteId, deploymentId }));
 }
 
-/** The site's own address. Uses the one it has, or asks Appwrite for a free one. */
+/**
+ * The site's public address. Uses the one it has, or asks Appwrite for a free one.
+ * Each deployment also gets a preview address, but only members of the Appwrite organization can open those.
+ */
 async function address(): Promise<string | null> {
   const proxy = new Proxy(client);
   const find = async () => (await proxy.listRules({ queries: [Query.limit(100)] })).rules
-    .find((r) => r.deploymentResourceId === siteId && !r.redirectUrl && !r.deploymentVcsProviderBranch)?.domain;
+    .find((r) => r.deploymentResourceId === siteId && r.trigger === 'manual' && !r.redirectUrl && !r.deploymentVcsProviderBranch)?.domain;
   try {
     const has = await find();
     if (has) return has;
