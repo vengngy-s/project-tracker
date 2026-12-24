@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+!.env.demo
+*.log
+.DS_Store
+
+# Never publish data files
+*.xlsx
+*.xls
+*.csv

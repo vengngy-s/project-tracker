@@ -1,0 +1,44 @@
+{
+  "name": "project-tracker",
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "vite",
+    "demo": "concurrently -k \"tsx dev/server.ts\" \"vite --mode demo\"",
+    "build": "tsc && vite build",
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "deploy": "tsx scripts/setup.ts"
+  },
+  "dependencies": {
+    "appwrite": "^30.1.0",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.96.0",
+    "radix-ui": "^1.9.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.8",
+    "read-excel-file": "^9.3.32",
+    "recharts": "^3.11.3",
+    "tailwind-merge": "^3.7.3",
+    "write-excel-file": "^4.1.23"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "concurrently": "^10.1.0",
+    "node-appwrite": "^33.1.0",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  }
+}
