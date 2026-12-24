@@ -41,11 +41,23 @@ async function create(label: string, call: () => Promise<unknown>): Promise<bool
   }
 }
 
+/** Look first, then create. On plan limits, Appwrite refuses a create call even when the thing already exists. */
+async function ensure(label: string, get: () => Promise<unknown>, make: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await get();
+    console.log(`  exists   ${label}`);
+    return false;
+  } catch (e) {
+    if (!(e instanceof AppwriteException && e.code === 404)) throw e;
+  }
+  return create(label, make);
+}
+
 async function database() {
   console.log('Database');
-  await create(databaseId, () => db.create({ databaseId, name: 'Project tracker' }));
+  await ensure(databaseId, () => db.get({ databaseId }), () => db.create({ databaseId, name: 'Project tracker' }));
   for (const t of TABLES) {
-    const made = await create(t.name, () => db.createTable({
+    const made = await ensure(t.name, () => db.getTable({ databaseId, tableId: t.id }), () => db.createTable({
       databaseId, tableId: t.id, name: t.name, permissions: t.permissions, rowSecurity: t.rowSecurity, columns: t.columns, indexes: t.indexes,
     }));
     // Make sure an existing table still has the right permissions.
@@ -95,7 +107,7 @@ async function apiFunction() {
     commands: 'npm ci --include=dev && npm run build',
     scopes: [ProjectKeyScopes.RowsRead, ProjectKeyScopes.RowsWrite, ProjectKeyScopes.UsersRead, ProjectKeyScopes.UsersWrite],
   };
-  if (!await create(functionId, () => functions.create(settings))) await functions.update(settings);
+  if (!await ensure(functionId, () => functions.get({ functionId }), () => functions.create(settings))) await functions.update(settings);
 
   const { variables } = await functions.listVariables({ functionId });
   for (const [key, value] of Object.entries({ TRACKER_ENDPOINT: endpoint, TRACKER_DATABASE_ID: databaseId })) {
@@ -135,7 +147,7 @@ async function website() {
     installCommand: 'npm ci --include=dev', buildCommand: 'npm run build', outputDirectory: './dist',
     fallbackFile: 'index.html', // makes links such as /projects work when opened directly
   };
-  if (!await create(siteId, () => sites.create(settings))) await sites.update(settings);
+  if (!await ensure(siteId, () => sites.get({ siteId }), () => sites.create(settings))) await sites.update(settings);
 
   const { variables } = await sites.listVariables({ siteId });
   const wanted = {
