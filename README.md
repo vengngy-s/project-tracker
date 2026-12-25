@@ -59,7 +59,7 @@ Copy `.env.example` to `.env`, fill it in, then run `npm install` and `npm run d
 - Duration counts calendar days, including the first and last day.
 - "Today" is the date in Cambodia.
 - **BAU deadlines** use the working calendar: Monday to Friday, without holidays, plus any day an administrator changes. Monthly, quarterly and yearly tasks are due on the 5th working day unless the task says otherwise. Weekly tasks are due on the last working day of the week.
-- Each BAU period has its own record. Records are made every night at 00:05, for the current period and the next one. Finished records never change, even if the calendar does.
+- Each BAU period has its own record. Records are made automatically, checked every hour, for the current period and the next one. Finished records never change, even if the calendar does.
 - The completion time of a BAU record is the server's clock and cannot be typed in.
 - Holidays are loaded once. After that, edit them in the app: Calendar, then click a day. Add the next year's holidays when they are announced.
 

@@ -145,7 +145,7 @@ async function apiFunction() {
   console.log('Server function');
   const settings = {
     functionId, name: 'Tracker API', runtime: Runtime.Node22, execute: ['users'], timeout: 60,
-    schedule: '5 17 * * *', // 00:05 in Cambodia: makes the day's BAU records
+    interval: 60, // minutes. Makes BAU records that are due. The free plan has no fixed-time schedules.
     entrypoint: 'dist/main.js',
     commands: 'npm ci --include=dev && npm run build',
     scopes: [ProjectKeyScopes.RowsRead, ProjectKeyScopes.RowsWrite, ProjectKeyScopes.UsersRead, ProjectKeyScopes.UsersWrite],

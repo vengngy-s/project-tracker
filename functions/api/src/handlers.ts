@@ -386,7 +386,7 @@ const actions: Record<string, Handler> = {
     if (old.status !== s) await store.create('bau_completions', { cycle: old.$id, user: actor.id, action: s, at: new Date().toISOString(), note: '' });
     return row;
   },
-  /** Make any record that is due but missing. The nightly run does the same. */
+  /** Make any record that is due but missing. The hourly run does the same. */
   async 'bau.sync'(_p, _actor, store) { return { created: await syncAllTasks(store) }; },
 
   // ---------- working calendar ----------

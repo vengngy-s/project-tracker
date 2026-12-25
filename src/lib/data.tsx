@@ -100,7 +100,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => {
     void refresh();
-    // The nightly run makes BAU records. This covers a night it was missed, for example while the project was paused.
+    // The hourly run makes BAU records. This covers any time it was missed, for example while the project was paused.
     call<{ created: number }>('bau.sync').then((r) => { if (r.created) void refresh(); }, () => {});
   }, [refresh]);
 

@@ -11,12 +11,14 @@ interface Context {
 
 export default async ({ req, res, error }: Context) => {
   const userId = req.headers['x-appwrite-user-id'];
-  const nightly = !userId && req.headers['x-appwrite-trigger'] === 'schedule';
-  if (!userId && !nightly) return res.json({ error: 'Please sign in.' }, 401);
+  // Appwrite starts the hourly run itself. A web request without a signed-in user is refused.
+  const trigger = req.headers['x-appwrite-trigger'];
+  const automatic = !userId && !!trigger && trigger !== 'http';
+  if (!userId && !automatic) return res.json({ error: 'Please sign in.' }, 401);
 
   let body: any;
   try {
-    body = nightly ? {} : req.bodyJson;
+    body = automatic ? {} : req.bodyJson;
   } catch {
     return res.json({ error: 'The request was not valid JSON.' }, 400);
   }
@@ -29,7 +31,7 @@ export default async ({ req, res, error }: Context) => {
   const store = new AppwriteStore(client, process.env.TRACKER_DATABASE_ID ?? 'tracker');
 
   try {
-    if (nightly) return res.json({ data: { created: await syncAllTasks(store) } });
+    if (automatic) return res.json({ data: { created: await syncAllTasks(store) } });
     return res.json({ data: await handle(String(body?.action ?? ''), body?.payload ?? {}, userId, store) });
   } catch (e) {
     if (e instanceof ApiError) return res.json({ error: e.message }, e.status);
