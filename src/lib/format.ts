@@ -5,3 +5,7 @@ export const plural = (n: number, one: string, many = one + 's') => `${n.toLocal
 export const STATUS_VAR: Record<string, string> = {
   Done: 'var(--done)', 'In Progress': 'var(--progress)', Pending: 'var(--pending)', 'On Hold': 'var(--hold)', 'Not Started': 'var(--idle)', Cancelled: 'var(--cancelled)',
 };
+export const ROLE_NAME: Record<string, string> = { member: 'Member', manager: 'Lead', admin: 'Administrator' };
+export const TIMING_VAR: Record<string, string> = {
+  'On Time': 'var(--done)', Late: 'var(--late)', Overdue: 'var(--late)', Pending: 'var(--progress)', 'Not Started': 'var(--idle)', Cancelled: 'var(--cancelled)',
+};

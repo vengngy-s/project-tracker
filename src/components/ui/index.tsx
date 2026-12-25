@@ -45,9 +45,9 @@ export function Field({ label, hint, error, children, className }: { label: stri
 }
 export const Card = ({ className, children }: { className?: string; children: ReactNode }) => <section className={cn('rounded-xl border bg-card', className)}>{children}</section>;
 
-export const StatusBadge = ({ status }: { status: string }) => (
+export const StatusBadge = ({ status, color }: { status: string; color?: string }) => (
   <span className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap">
-    <span className="size-2 rounded-full" style={{ background: STATUS_VAR[status] }} />{status}
+    <span className="size-2 rounded-full" style={{ background: color ?? STATUS_VAR[status] }} />{status}
   </span>
 );
 export const Tag = ({ children, tone }: { children: ReactNode; tone?: 'danger' | 'info' }) => (
@@ -79,6 +79,21 @@ export function PageHeader({ title, children, sub }: { title: ReactNode; sub?: R
       <div className="min-w-0"><h1 className="text-2xl font-semibold tracking-tight wrap-anywhere">{title}</h1>{sub && <div className="mt-1 text-muted-fg">{sub}</div>}</div>
       {children && <div className="flex flex-wrap gap-2">{children}</div>}
     </header>
+  );
+}
+
+/** A row of headline figures. */
+export const Figures = ({ items, className }: { items: [string, string | number, string?][]; className?: string }) => (
+  <Card className={cn('mb-4 grid grid-cols-2 gap-px overflow-hidden bg-line md:grid-cols-4', className)}>
+    {items.map(([name, value, tone]) => <div key={name} className="bg-card px-4 py-3.5"><p className="text-muted-fg">{name}</p><p className={cn('mt-1 text-2xl font-semibold', tone)}>{value}</p></div>)}
+  </Card>
+);
+export function Segments<T extends string>({ value, options, onChange, label }: { value: T; options: readonly T[]; onChange: (v: T) => void; label: string }) {
+  return (
+    <div role="group" aria-label={label} className="inline-flex rounded-lg border bg-card p-0.5">
+      {options.map((o) => <button key={o} type="button" aria-pressed={o === value} onClick={() => onChange(o)}
+        className={cn('h-8 rounded-md px-3 font-medium text-muted-fg hover:text-fg', o === value && 'bg-soft text-soft-fg hover:text-soft-fg')}>{o}</button>)}
+    </div>
   );
 }
 

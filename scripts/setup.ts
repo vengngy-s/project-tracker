@@ -7,9 +7,12 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Adapter, AppwriteException, BuildRuntime, Client, Framework, Functions, ID, Project, ProjectKeyScopes, Proxy, Query, Runtime, Sites, TablesDB, Users } from 'node-appwrite';
+import { Adapter, AppwriteException, BuildRuntime, Client, Framework, Functions, ID, Project, ProjectKeyScopes, Proxy, Query, Runtime, Sites, TablesDB, TablesDBIndexType, Users } from 'node-appwrite';
 import { InputFile } from 'node-appwrite/file';
-import { PROJECT_TYPES, TABLES } from './schema';
+import { syncAccess } from '../functions/api/src/access';
+import { AppwriteStore } from '../functions/api/src/appwrite-store';
+import { DAY_NAMES, weekday } from '../functions/api/src/rules';
+import { HOLIDAYS, PROJECT_TYPES, TABLES, type TableDef } from './schema';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 const env = (key: string) => {
@@ -57,19 +60,47 @@ async function database() {
   console.log('Database');
   await ensure(databaseId, () => db.get({ databaseId }), () => db.create({ databaseId, name: 'Project tracker' }));
   for (const t of TABLES) {
-    const made = await ensure(t.name, () => db.getTable({ databaseId, tableId: t.id }), () => db.createTable({
+    await ensure(t.name, () => db.getTable({ databaseId, tableId: t.id }), () => db.createTable({
       databaseId, tableId: t.id, name: t.name, permissions: t.permissions, rowSecurity: t.rowSecurity, columns: t.columns, indexes: t.indexes,
     }));
-    // Make sure an existing table still has the right permissions.
-    if (!made) await db.updateTable({ databaseId, tableId: t.id, name: t.name, permissions: t.permissions, rowSecurity: t.rowSecurity });
+    await addMissing(t);
   }
+
+  // When a table becomes stricter, say who may read each existing record first, so nobody loses sight of their own work.
+  const stricter = [];
   for (const t of TABLES) {
-    for (let i = 0; ; i++) {
-      const { columns } = await db.listColumns({ databaseId, tableId: t.id, queries: [Query.limit(100)] });
-      const missing = (t.columns as { key: string }[]).filter((c) => !columns.some((x: any) => x.key === c.key && x.status === 'available'));
-      if (!missing.length) break;
-      if (i > 60) throw new Error(`Table ${t.id} is missing columns: ${missing.map((c) => c.key).join(', ')}`);
-      await sleep(1000);
+    const now = await db.getTable({ databaseId, tableId: t.id });
+    if (now.$permissions.some((p) => !t.permissions.includes(p))) stricter.push(t.name);
+  }
+  if (stricter.length) {
+    console.log(`  updating who can see: ${stricter.join(', ')}`);
+    await syncAccess(new AppwriteStore(client, databaseId));
+  }
+  for (const t of TABLES) await db.updateTable({ databaseId, tableId: t.id, name: t.name, permissions: t.permissions, rowSecurity: t.rowSecurity });
+}
+
+/** Add columns and indexes that a newer version of the app needs. Existing data stays as it is. */
+async function addMissing(t: TableDef) {
+  const at = { databaseId, tableId: t.id };
+  const columns = t.columns as { key: string; type: string; size: number; required: boolean }[];
+  const ready = async () => (await db.listColumns({ ...at, queries: [Query.limit(100)] })).columns as unknown as { key: string; status: string }[];
+  const have = await ready();
+  for (const { key, type, size, required } of columns.filter((c) => !have.some((h) => h.key === c.key))) {
+    const column = { ...at, key, required };
+    await create(`${t.name}: ${key}`, () => type === 'varchar' ? db.createVarcharColumn({ ...column, size }) : type === 'text' ? db.createTextColumn(column)
+      : type === 'integer' ? db.createIntegerColumn(column) : type === 'boolean' ? db.createBooleanColumn(column) : db.createDatetimeColumn(column));
+  }
+  for (let i = 0; ; i++) {
+    const now = await ready();
+    const missing = columns.filter((c) => !now.some((h) => h.key === c.key && h.status === 'available'));
+    if (!missing.length) break;
+    if (i > 60) throw new Error(`Table ${t.id} is missing columns: ${missing.map((c) => c.key).join(', ')}`);
+    await sleep(1000);
+  }
+  const { indexes } = await db.listIndexes({ ...at, queries: [Query.limit(100)] });
+  for (const x of t.indexes as { key: string; type: string; attributes: string[] }[]) {
+    if (!indexes.some((h) => h.key === x.key)) {
+      await create(`${t.name}: ${x.key}`, () => db.createIndex({ ...at, key: x.key, type: x.type === 'unique' ? TablesDBIndexType.Unique : TablesDBIndexType.Key, columns: x.attributes }));
     }
   }
 }
@@ -100,10 +131,22 @@ async function projectTypes() {
   }
 }
 
+async function holidays() {
+  console.log('Public holidays');
+  const { rows } = await db.listRows({ databaseId, tableId: 'working_calendar', queries: [Query.limit(1)] });
+  if (rows.length) return console.log('  exists   your calendar is kept as it is');
+  for (const [date, holiday_name] of HOLIDAYS) {
+    await create(`${date} ${holiday_name}`, () => db.createRow({ databaseId, tableId: 'working_calendar', rowId: ID.unique(),
+      data: { date, day_name: DAY_NAMES[weekday(date)], working_status: 'OFF', holiday_name, remark: '' } as any }));
+  }
+}
+
 async function apiFunction() {
   console.log('Server function');
   const settings = {
-    functionId, name: 'Tracker API', runtime: Runtime.Node22, execute: ['users'], timeout: 30, entrypoint: 'dist/main.js',
+    functionId, name: 'Tracker API', runtime: Runtime.Node22, execute: ['users'], timeout: 60,
+    schedule: '5 17 * * *', // 00:05 in Cambodia: makes the day's BAU records
+    entrypoint: 'dist/main.js',
     commands: 'npm ci --include=dev && npm run build',
     scopes: [ProjectKeyScopes.RowsRead, ProjectKeyScopes.RowsWrite, ProjectKeyScopes.UsersRead, ProjectKeyScopes.UsersWrite],
   };
@@ -203,6 +246,7 @@ try {
   await database();
   await admin();
   await projectTypes();
+  await holidays();
   await apiFunction();
   await website();
   const site = await address();

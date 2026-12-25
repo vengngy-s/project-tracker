@@ -33,7 +33,7 @@ export function SignIn() {
   return (
     <Frame title="Sign in">
       <form onSubmit={submit} className="grid gap-4">
-        {isDemo && <p className="rounded-lg bg-soft px-3 py-2 text-soft-fg">Demo accounts: admin@example.com, manager@example.com or member@example.com. The password is demo-password.</p>}
+        {isDemo && <p className="rounded-lg bg-soft px-3 py-2 text-soft-fg">Demo accounts: admin@example.com, lead@example.com or member@example.com. The password is demo-password.</p>}
         <Field label="Email">{(id) => <Input id={id} type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
         <Field label="Password">{(id) => <Input id={id} type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
         {error && <Alert>{error}</Alert>}
@@ -48,7 +48,7 @@ export function Register() {
   const [f, setF] = useState({ name: '', email: '', password: '' });
   const { busy, error, submit } = useSubmit(() => register(f.name.trim(), f.email, f.password));
   return (
-    <Frame title="Create an account" sub="An administrator approves new accounts before they can see any projects.">
+    <Frame title="Create an account" sub="You will see projects here once work is assigned to you.">
       <form onSubmit={submit} className="grid gap-4">
         <Field label="Full name">{(id) => <Input id={id} required maxLength={120} autoComplete="name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />}</Field>
         <Field label="Email">{(id) => <Input id={id} type="email" required autoComplete="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />}</Field>
@@ -93,10 +93,10 @@ export function Reset() {
     </Frame>
   );
 }
-export function Waiting() {
+export function TurnedOff() {
   const { profile, signOut, reload } = useAuth();
   return (
-    <Frame title="Waiting for approval" sub={`Thanks, ${profile!.name}. An administrator needs to approve your account.`}>
+    <Frame title="This account is turned off" sub={`${profile!.email} cannot be used at the moment. Ask an administrator to turn it on.`}>
       <div className="flex gap-2"><Button onClick={reload}>Check again</Button><Button variant="outline" onClick={signOut}>Sign out</Button></div>
     </Frame>
   );

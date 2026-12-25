@@ -1,5 +1,6 @@
 import { Client } from 'node-appwrite';
 import { AppwriteStore } from './appwrite-store.js';
+import { syncAllTasks } from './bau.js';
 import { ApiError, handle } from './handlers.js';
 
 interface Context {
@@ -10,11 +11,12 @@ interface Context {
 
 export default async ({ req, res, error }: Context) => {
   const userId = req.headers['x-appwrite-user-id'];
-  if (!userId) return res.json({ error: 'Please sign in.' }, 401);
+  const nightly = !userId && req.headers['x-appwrite-trigger'] === 'schedule';
+  if (!userId && !nightly) return res.json({ error: 'Please sign in.' }, 401);
 
   let body: any;
   try {
-    body = req.bodyJson;
+    body = nightly ? {} : req.bodyJson;
   } catch {
     return res.json({ error: 'The request was not valid JSON.' }, 400);
   }
@@ -27,6 +29,7 @@ export default async ({ req, res, error }: Context) => {
   const store = new AppwriteStore(client, process.env.TRACKER_DATABASE_ID ?? 'tracker');
 
   try {
+    if (nightly) return res.json({ data: { created: await syncAllTasks(store) } });
     return res.json({ data: await handle(String(body?.action ?? ''), body?.payload ?? {}, userId, store) });
   } catch (e) {
     if (e instanceof ApiError) return res.json({ error: e.message }, e.status);

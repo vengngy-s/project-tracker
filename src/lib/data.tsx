@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { isOverdue, syncProgress } from '../../functions/api/src/rules';
+import { dayMap, isOverdue, syncProgress, type DayMap } from '../../functions/api/src/rules';
 import { account, call, listAll, message } from './api';
-import type { Activity, ActivityView, Lookup, Profile, Project, ProjectView } from './types';
+import type { Activity, ActivityView, BauCycle, BauTask, BauView, CalendarDay, Course, CourseView, Lookup, Milestone, Profile, Project, ProjectView } from './types';
 
 // ---------- who is signed in ----------
 /** Sign in with these details. If this browser is still signed in, for example from another tab, that session is replaced. */
@@ -58,46 +58,81 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-// ---------- projects, activities and lists ----------
-interface Data {
-  projects: ProjectView[]; activities: ActivityView[]; people: Profile[]; types: Lookup[]; stakeholders: Lookup[];
-  loading: boolean; error: string; refresh(): Promise<void>;
+// ---------- records ----------
+interface Raw {
+  projects: Project[]; activities: Activity[]; people: Profile[]; types: Lookup[]; stakeholders: Lookup[];
+  milestones: Milestone[]; tasks: BauTask[]; cycles: BauCycle[]; calendar: CalendarDay[]; courses: Course[];
+}
+interface Data extends Omit<Raw, 'projects' | 'activities' | 'cycles' | 'courses'> {
+  projects: ProjectView[]; activities: ActivityView[]; bau: BauView[]; courses: CourseView[]; days: DayMap;
+  nameOf(id: string | null): string; loading: boolean; error: string; refresh(): Promise<void>;
 }
 const DataContext = createContext<Data>(null!);
 export const useData = () => useContext(DataContext);
 const byName = <T extends { name: string }>(rows: T[]) => rows.sort((a, b) => a.name.localeCompare(b.name));
+const EMPTY: Raw = { projects: [], activities: [], people: [], types: [], stakeholders: [], milestones: [], tasks: [], cycles: [], calendar: [], courses: [] };
 
 export function DataProvider({ children }: { children: ReactNode }) {
-  const [raw, setRaw] = useState({ projects: [] as Project[], activities: [] as Activity[], people: [] as Profile[], types: [] as Lookup[], stakeholders: [] as Lookup[] });
+  const [raw, setRaw] = useState(EMPTY);
+  const [extraNames, setExtraNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const refresh = useCallback(async () => {
     try {
-      const [projects, activities, people, types, stakeholders] = await Promise.all([
-        listAll<Project>('projects'), listAll<Activity>('activities'), listAll<Profile>('profiles'),
-        listAll<Lookup>('project_types'), listAll<Lookup>('stakeholders'),
+      const [projects, activities, people, types, stakeholders, milestones, tasks, cycles, calendar, courses] = await Promise.all([
+        listAll<Project>('projects'), listAll<Activity>('activities'), listAll<Profile>('profiles'), listAll<Lookup>('project_types'),
+        // Members may not read the stakeholder list. They get the names they need below.
+        listAll<Lookup>('stakeholders').catch(() => []), listAll<Milestone>('milestones'), listAll<BauTask>('bau_templates'), listAll<BauCycle>('bau_cycles'),
+        listAll<CalendarDay>('working_calendar'), listAll<Course>('courses'),
       ]);
-      setRaw({ projects, activities, people: byName(people), types: byName(types), stakeholders: byName(stakeholders) });
+      const known = new Set([...people, ...stakeholders].map((x) => x.$id));
+      const unknown = new Set<string>();
+      for (const id of [...projects.flatMap((p) => [p.owner, p.stakeholder]), ...activities.flatMap((a) => [a.assigned_to, a.stakeholder]), ...cycles.map((c) => c.assigned_to), ...people.map((p) => p.lead)]) {
+        if (id && !known.has(id)) unknown.add(id);
+      }
+      const ids = [...unknown], found: Record<string, string> = {};
+      for (let i = 0; i < ids.length; i += 100) Object.assign(found, await call<Record<string, string>>('names', { ids: ids.slice(i, i + 100) }));
+      setExtraNames(found);
+      setRaw({ projects, activities, people: byName(people), types: byName(types), stakeholders: byName(stakeholders), milestones, tasks, cycles, calendar, courses });
       setError('');
     } catch (e) { setError(message(e)); } finally { setLoading(false); }
   }, []);
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    void refresh();
+    // The nightly run makes BAU records. This covers a night it was missed, for example while the project was paused.
+    call<{ created: number }>('bau.sync').then((r) => { if (r.created) void refresh(); }, () => {});
+  }, [refresh]);
 
   const value = useMemo<Data>(() => {
-    const names = (rows: { $id: string; name: string }[]) => new Map(rows.map((r) => [r.$id, r.name]));
-    const types = names(raw.types), holders = names(raw.stakeholders), people = names(raw.people);
-    const label = (map: Map<string, string>, id: string | null) => (id ? map.get(id) ?? 'Unknown' : '');
+    const names = new Map([...raw.types, ...raw.stakeholders, ...raw.people].map((r) => [r.$id, r.name]));
+    const nameOf = (id: string | null) => (id ? names.get(id) ?? extraNames[id] ?? 'Unknown' : '');
     const projects = raw.projects.map((p) => ({
-      ...p, progress: p.activity_count ? p.progress : syncProgress(p.status, p.progress ?? 0), typeName: label(types, p.type), stakeholderName: label(holders, p.stakeholder), ownerName: label(people, p.owner),
+      ...p, progress: p.activity_count ? p.progress : syncProgress(p.status, p.progress ?? 0),
+      typeName: nameOf(p.type), stakeholderName: nameOf(p.stakeholder), ownerName: nameOf(p.owner),
     }));
     const lookup = new Map(projects.map((p) => [p.$id, p]));
     const activities = raw.activities.map((a) => {
       const p = lookup.get(a.project);
       return { ...a, projectId: p?.project_id ?? '', projectName: p?.name ?? 'Unknown', typeId: p?.type ?? null, typeName: p?.typeName ?? '',
-        stakeholderName: label(holders, a.stakeholder), assignedName: label(people, a.assigned_to), overdue: isOverdue(a) };
+        stakeholderName: nameOf(a.stakeholder), assignedName: nameOf(a.assigned_to), overdue: isOverdue(a) };
     });
-    return { ...raw, projects, activities, loading, error, refresh };
-  }, [raw, loading, error, refresh]);
+    const tasks = new Map(raw.tasks.map((t) => [t.$id, t]));
+    const bau = raw.cycles.map((c) => ({ ...c, bauId: tasks.get(c.template)?.bau_id ?? '', taskName: tasks.get(c.template)?.name ?? 'Unknown', assignedName: nameOf(c.assigned_to) }));
+    const courses = [...raw.courses].sort((a, b) => a.$createdAt.localeCompare(b.$createdAt)).map((c, i) => ({ ...c, no: i + 1, memberName: nameOf(c.member) }));
+    return { ...raw, projects, activities, bau, courses, days: dayMap(raw.calendar), nameOf, loading, error, refresh };
+  }, [raw, extraNames, loading, error, refresh]);
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
+}
+
+/** What the signed-in person may manage. The server checks the same rules again. */
+export function useCan() {
+  const me = useMe();
+  const { people } = useData();
+  // A lead can open only their own profile and their members', so this list is exactly their group.
+  const mine = (id: string | null) => !!id && people.some((p) => p.$id === id);
+  return {
+    manageProject: (p: Project) => me.isAdmin || (me.isStaff && (p.owner ? mine(p.owner) : p.created_by === me.$id)),
+    manageBau: (t: BauTask) => me.isAdmin || (me.isStaff && (t.assigned_to ? mine(t.assigned_to) : t.created_by === me.$id)),
+  };
 }

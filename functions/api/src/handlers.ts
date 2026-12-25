@@ -1,5 +1,7 @@
+import { Access, each, syncAccess, type Actor } from './access.js';
+import { loadDays, syncAllTasks, syncTask } from './bau.js';
 import {
-  duplicateKey, idNumber, isDate, isPriority, isRole, isStatus, pad, progressOf, sameText, syncProgress, today,
+  DAY_NAMES, bauDelay, customDates, duplicateKey, idNumber, isDate, isFrequency, isPriority, isRole, isStatus, pad, progressOf, sameText, syncProgress, today, weekday,
   type Role, type Status,
 } from './rules.js';
 import { ConflictError, type Data, type Row, type Store } from './store.js';
@@ -8,7 +10,6 @@ export class ApiError extends Error {
   constructor(message: string, public status = 400) { super(message); }
 }
 
-interface Actor { id: string; name: string; role: Role }
 type Payload = Record<string, any>;
 type Handler = (p: Payload, actor: Actor, store: Store) => Promise<unknown>;
 
@@ -68,21 +69,29 @@ async function ref(store: Store, table: string, id: unknown, label: string, requ
   }
   return (await mustGet(store, table, id, label)).$id;
 }
-async function person(store: Store, id: unknown, label: string): Promise<string | null> {
+/** Check a chosen person. A lead can only choose themselves and their own members. The current choice may always stay. */
+function person(access: Access, actor: Actor, id: unknown, label: string, current?: string | null): string | null {
   if (!id) return null;
-  const row = await mustGet(store, 'profiles', id, label);
+  if (id === current) return current!;
+  const row = access.people.get(String(id));
+  if (!row) throw new ApiError(`${label} was not found. It may have been deleted.`, 404);
+  if (!access.manages(actor, row.$id)) throw new ApiError('You can only choose yourself and your own members.', 403);
   if (!row.active) throw new ApiError(`${row.name} does not have an active account.`);
   return row.$id;
 }
+const OUTSIDE = 'This belongs to another group.';
 
 // ---------- shared steps ----------
 
 /** Recalculate a project's progress, and who may see it, from its activities. */
-async function refreshProject(store: Store, projectRef: string) {
+async function refreshProject(store: Store, projectRef: string, access: Access) {
   const project = await store.get('projects', projectRef);
   if (!project) return;
   const activities = await store.find('activities', { project: projectRef });
-  const readers = [project.owner, ...activities.map((a) => a.assigned_to)].filter(Boolean) as string[];
+  const readers = access.projectReaders(project, activities);
+  // Work that nobody has yet is visible to the project owner's group, so it follows the owner.
+  await each(activities.filter((a) => !a.assigned_to), (a) => store.update('activities', a.$id, {}, access.activityReaders(a, project)));
+  await each(await store.find('milestones', { project: projectRef }), (m) => store.update('milestones', m.$id, {}, readers));
   await store.update('projects', projectRef,
     { progress: progressOf(project.status, project.progress ?? 0, activities as any), activity_count: activities.length }, readers);
 }
@@ -101,9 +110,23 @@ async function createNumbered(
   }
   throw new ApiError('Could not create a new ID. Please try again.', 409);
 }
-const newActivity = (store: Store, data: Data) =>
-  createNumbered(store, 'activities', 'activity_id', (n) => `ACT-${pad(n, 4)}`, data,
-    data.assigned_to ? [String(data.assigned_to)] : []);
+const newActivity = (store: Store, data: Data, project: Row, access: Access) =>
+  createNumbered(store, 'activities', 'activity_id', (n) => `ACT-${pad(n, 4)}`, data, access.activityReaders(data as Row, project));
+
+/** The activity that has to finish first. It must be in the same project, and the chain must not loop back. */
+async function waitsFor(store: Store, id: unknown, project: string, self?: string): Promise<string | null> {
+  if (!id) return null;
+  const others = new Map((await store.find('activities', { project })).map((a) => [a.$id, a]));
+  if (!others.has(String(id))) throw new ApiError('"Waits for" must be another activity in the same project.');
+  for (let next: string | null = String(id), steps = 0; next && steps <= others.size; steps++) {
+    if (next === self) throw new ApiError('These activities would be waiting for each other.');
+    next = others.get(next)?.waits_for ?? null;
+  }
+  return String(id);
+}
+async function release(store: Store, id: string) {
+  await each(await store.find('activities', { waits_for: id }), (a) => store.update('activities', a.$id, { waits_for: null }));
+}
 
 function record(store: Store, activity: Row, actor: Actor, before: Partial<Row>, note: string) {
   return store.create('activity_updates', {
@@ -116,7 +139,7 @@ function record(store: Store, activity: Row, actor: Actor, before: Partial<Row>,
 /** Done always has a completed date. Anything else never has one. */
 const completedDate = (s: Status, given: string | null) => (s === 'Done' ? given ?? today() : null);
 
-async function projectData(p: Payload, store: Store): Promise<Data> {
+async function projectData(p: Payload, store: Store, actor: Actor, access: Access, old?: Row): Promise<Data> {
   const s = status(p);
   const start = date(p, 'start_date', 'Start date');
   const due = date(p, 'due_date', 'Due date');
@@ -130,12 +153,12 @@ async function projectData(p: Payload, store: Store): Promise<Data> {
     status: s, progress: syncProgress(s, progress(p)), priority: priority(p), start_date: start, due_date: due, completed_date: completed,
     year: year(p, start),
     stakeholder: await ref(store, 'stakeholders', p.stakeholder, 'Stakeholder'),
-    owner: await person(store, p.owner, 'Project owner'),
+    owner: person(access, actor, p.owner, 'Project owner', old?.owner),
     remark: text(p, 'remark', 'Remark', 5000),
   };
 }
 
-async function activityData(p: Payload, store: Store): Promise<Data> {
+async function activityData(p: Payload, store: Store, actor: Actor, access: Access, old?: Row): Promise<Data> {
   const s = status(p);
   const start = date(p, 'start_date', 'Start date');
   const due = date(p, 'due_date', 'Due date');
@@ -147,19 +170,17 @@ async function activityData(p: Payload, store: Store): Promise<Data> {
     status: s, progress: syncProgress(s, progress(p)), priority: priority(p),
     start_date: start, due_date: due, completed_date: completed, year: year(p, start),
     stakeholder: await ref(store, 'stakeholders', p.stakeholder, 'Stakeholder'),
-    assigned_to: await person(store, p.assigned_to, 'Assigned person'),
+    assigned_to: person(access, actor, p.assigned_to, 'Assigned person', old?.assigned_to),
+    waits_for: await waitsFor(store, p.waits_for, String(p.project), old?.$id),
     remark: text(p, 'remark', 'Remark', 5000),
   };
 }
 
 async function removeActivity(store: Store, id: string) {
   for (const u of await store.find('activity_updates', { activity: id })) await store.remove('activity_updates', u.$id);
+  await release(store, id);
   await store.remove('activities', id);
 }
-
-/** Keep people who already have the record from blocking an edit once their account is off. */
-const keepPerson = (p: Payload, key: string, old: Row): Payload =>
-  p[key] && p[key] === old[key] ? { ...p, [key]: null } : p;
 
 // ---------- actions ----------
 
@@ -178,30 +199,47 @@ const actions: Record<string, Handler> = {
     if (profile.$id === actor.id && (!active || p.role !== 'admin')) {
       throw new ApiError('You cannot remove your own administrator access. Ask another administrator.');
     }
+    // Only members report to a lead.
+    let lead: string | null = null;
+    if (p.role === 'member' && p.lead) {
+      const l = await mustGet(store, 'profiles', p.lead, 'Lead');
+      if (l.$id === profile.$id || l.role === 'member') throw new ApiError(`${l.name} is not a lead.`);
+      lead = l.$id;
+    }
     await store.setLabels(profile.$id, active ? [p.role] : []);
-    // Someone still waiting for approval stays able to sign in and see the waiting page.
-    if (active || profile.active) await store.setBlocked(profile.$id, !active);
-    return store.update('profiles', profile.$id, {
-      role: p.role, active, approved: profile.approved || active,
-      department: text(p, 'department', 'Department', 120),
-    });
+    await store.setBlocked(profile.$id, !active);
+    const members = await store.find('profiles', { lead: profile.$id });
+    if (p.role === 'member') await each(members, (m) => store.update('profiles', m.$id, { lead: null }));
+    await store.update('profiles', profile.$id, { role: p.role, active, approved: true, lead, department: text(p, 'department', 'Department', 120) });
+    if (profile.role !== p.role || !!profile.active !== active || (profile.lead ?? null) !== lead) {
+      await syncAccess(store, new Set([profile.$id, ...members.map((m) => m.$id)]));
+    }
+    return store.get('profiles', profile.$id);
+  },
+
+  /** Names for people and stakeholders that appear on a record the caller can see, but whose own record they cannot open. */
+  async names(p, _actor, store) {
+    const ids = [...new Set((Array.isArray(p.ids) ? p.ids : []).map(String))].slice(0, 100);
+    const rows = [...await store.find('profiles', { $id: ids }), ...await store.find('stakeholders', { $id: ids })];
+    return Object.fromEntries(rows.map((r) => [r.$id, r.name]));
   },
 
   async 'project.create'(p, actor, store) {
     need(actor, 'admin', 'manager');
-    const data = await projectData(p, store);
-    return createNumbered(store, 'projects', 'project_id', (n) => pad(n, 2),
-      { ...data, activity_count: 0 }, data.owner ? [String(data.owner)] : []);
+    const access = await Access.load(store);
+    const data: Data = { ...await projectData(p, store, actor, access), activity_count: 0, created_by: actor.id };
+    return createNumbered(store, 'projects', 'project_id', (n) => pad(n, 2), data, access.projectOwnerReaders(data as Row));
   },
 
   async 'project.update'(p, actor, store) {
     need(actor, 'admin', 'manager');
     const old = await mustGet(store, 'projects', p.id, 'Project');
-    const kept = keepPerson(p, 'owner', old);
-    const data = await projectData({ ...kept, progress: kept.progress ?? old.progress }, store);
-    if (kept !== p) data.owner = old.owner;
+    const access = await Access.load(store);
+    if (!access.managesProject(actor, old)) throw new ApiError(OUTSIDE, 403);
+    const data = await projectData({ ...p, progress: p.progress ?? old.progress }, store, actor, access, old);
+    if (!data.owner && !old.created_by) data.created_by = actor.id;
     await store.update('projects', old.$id, data);
-    await refreshProject(store, old.$id);
+    await refreshProject(store, old.$id, access);
     return store.get('projects', old.$id);
   },
 
@@ -211,39 +249,66 @@ const actions: Record<string, Handler> = {
     // Activities first: if this stops halfway, the project is still there to delete again.
     const activities = await store.find('activities', { project: project.$id });
     for (const a of activities) await removeActivity(store, a.$id);
+    for (const m of await store.find('milestones', { project: project.$id })) await store.remove('milestones', m.$id);
     await store.remove('projects', project.$id);
     return { deleted: activities.length + 1 };
   },
 
+  async 'milestone.save'(p, actor, store) {
+    const project = await mustGet(store, 'projects', p.project, 'Project');
+    const access = await Access.load(store);
+    if (!access.managesProject(actor, project)) throw new ApiError(OUTSIDE, 403);
+    const when = date(p, 'date', 'Date');
+    if (!when) throw new ApiError('Date is required.');
+    const data = { project: project.$id, name: text(p, 'name', 'Name', 120, true), date: when };
+    return store.create('milestones', data, access.projectReaders(project, await store.find('activities', { project: project.$id })));
+  },
+  async 'milestone.delete'(p, actor, store) {
+    const row = await mustGet(store, 'milestones', p.id, 'Key date');
+    const project = await mustGet(store, 'projects', row.project, 'Project');
+    if (!(await Access.load(store)).managesProject(actor, project)) throw new ApiError(OUTSIDE, 403);
+    await store.remove('milestones', row.$id);
+    return { deleted: 1 };
+  },
+
   async 'activity.create'(p, actor, store) {
     need(actor, 'admin', 'manager');
-    const data = await activityData(p, store);
-    const same = (await store.find('activities', { project: String(data.project) }))
-      .some((a) => sameText(a.name, String(data.name)) && (a.start_date ?? null) === data.start_date);
-    if (same) throw new ApiError('This project already has an activity with the same name and start date.', 409);
-    const row = await newActivity(store, data);
+    const access = await Access.load(store);
+    const project = await mustGet(store, 'projects', p.project, 'Project');
+    const others = await store.find('activities', { project: project.$id });
+    if (actor.role !== 'admin' && !access.projectReaders(project, others).includes(actor.id)) throw new ApiError(OUTSIDE, 403);
+    const data: Data = { ...await activityData(p, store, actor, access), created_by: actor.id };
+    if (others.some((a) => sameText(a.name, String(data.name)) && (a.start_date ?? null) === data.start_date)) {
+      throw new ApiError('This project already has an activity with the same name and start date.', 409);
+    }
+    const row = await newActivity(store, data, project, access);
     await record(store, row, actor, {}, 'Created');
-    await refreshProject(store, row.project);
+    await refreshProject(store, row.project, access);
     return row;
   },
 
   async 'activity.update'(p, actor, store) {
     need(actor, 'admin', 'manager');
     const old = await mustGet(store, 'activities', p.id, 'Activity');
-    const kept = keepPerson(p, 'assigned_to', old);
-    const data = await activityData(kept, store);
-    if (kept !== p) data.assigned_to = old.assigned_to;
-    const row = await store.update('activities', old.$id, data, data.assigned_to ? [String(data.assigned_to)] : []);
+    const access = await Access.load(store);
+    if (!access.managesActivity(actor, old, await store.get('projects', old.project) ?? undefined)) throw new ApiError(OUTSIDE, 403);
+    const data = await activityData(p, store, actor, access, old);
+    const project = await mustGet(store, 'projects', data.project, 'Project');
+    if (project.$id !== old.project && actor.role !== 'admin'
+      && !access.projectReaders(project, await store.find('activities', { project: project.$id })).includes(actor.id)) throw new ApiError(OUTSIDE, 403);
+    if (project.$id !== old.project) await release(store, old.$id);
+    const row = await store.update('activities', old.$id, data, access.activityReaders({ ...old, ...data } as Row, project));
     await record(store, row, actor, old, text(p, 'note', 'Note', 2000) || 'Edited');
-    await refreshProject(store, row.project);
-    if (old.project !== row.project) await refreshProject(store, old.project);
+    await refreshProject(store, row.project, access);
+    if (old.project !== row.project) await refreshProject(store, old.project, access);
     return row;
   },
 
   /** What a member may change on their own activity: status, progress, completion date and remark. */
   async 'activity.progress'(p, actor, store) {
     const old = await mustGet(store, 'activities', p.id, 'Activity');
-    if (actor.role === 'member' && old.assigned_to !== actor.id) {
+    const access = await Access.load(store);
+    if (old.assigned_to !== actor.id && !access.managesActivity(actor, old, await store.get('projects', old.project) ?? undefined)) {
       throw new ApiError('You can only update activities assigned to you.', 403);
     }
     const s = status(p);
@@ -254,21 +319,123 @@ const actions: Record<string, Handler> = {
       remark: 'remark' in p ? text(p, 'remark', 'Remark', 5000) : old.remark,
     });
     await record(store, row, actor, old, text(p, 'note', 'Note', 2000));
-    await refreshProject(store, row.project);
+    await refreshProject(store, row.project, access);
     return row;
   },
 
   async 'activity.delete'(p, actor, store) {
     need(actor, 'admin', 'manager');
     const row = await mustGet(store, 'activities', p.id, 'Activity');
+    const access = await Access.load(store);
+    if (!access.managesActivity(actor, row, await store.get('projects', row.project) ?? undefined)) throw new ApiError(OUTSIDE, 403);
     await removeActivity(store, row.$id);
-    await refreshProject(store, row.project);
+    await refreshProject(store, row.project, access);
+    return { deleted: 1 };
+  },
+
+  // ---------- BAU ----------
+  async 'bau.save'(p, actor, store) {
+    need(actor, 'admin', 'manager');
+    const access = await Access.load(store);
+    const old = p.id ? await mustGet(store, 'bau_templates', p.id, 'BAU task') : undefined;
+    if (old && !access.managesBau(actor, old)) throw new ApiError(OUTSIDE, 403);
+    if (!isFrequency(p.frequency)) throw new ApiError('Choose how often the task runs.');
+    const day = p.deadline_working_day ? Number(p.deadline_working_day) : null;
+    if (day !== null && (!Number.isInteger(day) || day < 1 || day > 23)) throw new ApiError('The deadline must be working day 1 to 23.');
+    const dates = p.frequency === 'Custom' ? customDates(p.custom_dates) : [];
+    if (p.frequency === 'Custom' && !dates.length) throw new ApiError('Add at least one date.');
+    if (dates.length > 60) throw new ApiError('Add at most 60 dates.');
+    const wrong = dates.find((d) => !isDate(d));
+    if (wrong) throw new ApiError(`${wrong} is not a valid date.`);
+    const data: Data = {
+      name: text(p, 'name', 'Task name', 200, true), description: text(p, 'description', 'Description', 5000), frequency: p.frequency,
+      deadline_working_day: p.frequency === 'Daily' || p.frequency === 'Custom' ? null : day, custom_dates: dates.join(','),
+      assigned_to: person(access, actor, p.assigned_to, 'Assigned person', old?.assigned_to), department: text(p, 'department', 'Department', 120),
+      start_date: date(p, 'start_date', 'Start date') ?? today(), active: p.active !== false,
+    };
+    const row = old ? await store.update('bau_templates', old.$id, data, access.bauReaders({ ...old, ...data } as Row))
+      : await createNumbered(store, 'bau_templates', 'bau_id', (n) => `BAU-${pad(n, 2)}`, { ...data, created_by: actor.id }, access.bauReaders({ ...data, created_by: actor.id } as unknown as Row));
+    await syncTask(store, row, await loadDays(store), access);
+    return row;
+  },
+  async 'bau.delete'(p, actor, store) {
+    const task = await mustGet(store, 'bau_templates', p.id, 'BAU task');
+    if (!(await Access.load(store)).managesBau(actor, task)) throw new ApiError(OUTSIDE, 403);
+    const cycles = await store.find('bau_cycles', { template: task.$id });
+    await each(cycles, async (c) => {
+      for (const l of await store.find('bau_completions', { cycle: c.$id })) await store.remove('bau_completions', l.$id);
+      await store.remove('bau_cycles', c.$id);
+    });
+    await store.remove('bau_templates', task.$id);
+    return { deleted: cycles.length + 1 };
+  },
+  /** Update one period. The completion time is always the server's clock. */
+  async 'bau.update'(p, actor, store) {
+    const old = await mustGet(store, 'bau_cycles', p.id, 'BAU record');
+    const access = await Access.load(store);
+    const task = await mustGet(store, 'bau_templates', old.template, 'BAU task');
+    if (old.assigned_to !== actor.id && !access.managesBau(actor, { ...task, assigned_to: old.assigned_to } as Row)) {
+      throw new ApiError('You can only update BAU tasks assigned to you.', 403);
+    }
+    const s = status(p);
+    const completed = s === 'Done' ? old.completed_at ?? new Date().toISOString() : null;
+    const row = await store.update('bau_cycles', old.$id, {
+      status: s, progress: syncProgress(s, progress(p)), remark: text(p, 'remark', 'Remark', 5000), completed_at: completed,
+      delay_days: s === 'Done' ? bauDelay({ status: s, deadline: old.deadline, completed_at: completed }) : null,
+    });
+    if (old.status !== s) await store.create('bau_completions', { cycle: old.$id, user: actor.id, action: s, at: new Date().toISOString(), note: '' });
+    return row;
+  },
+  /** Make any record that is due but missing. The nightly run does the same. */
+  async 'bau.sync'(_p, _actor, store) { return { created: await syncAllTasks(store) }; },
+
+  // ---------- working calendar ----------
+  async 'calendar.save'(p, actor, store) {
+    need(actor, 'admin');
+    const day = date(p, 'date', 'Date');
+    if (!day) throw new ApiError('Date is required.');
+    if (p.working_status !== 'WD' && p.working_status !== 'OFF') throw new ApiError('Choose working day or day off.');
+    const data = { date: day, day_name: DAY_NAMES[weekday(day)], working_status: p.working_status as string,
+      holiday_name: text(p, 'holiday_name', 'Holiday name', 200), remark: text(p, 'remark', 'Remark', 500) };
+    const [old] = await store.find('working_calendar', { date: day });
+    // Only exceptions are stored. An ordinary day needs no record.
+    const ordinary = data.working_status === (weekday(day) < 5 ? 'WD' : 'OFF') && !data.holiday_name && !data.remark;
+    if (ordinary) { if (old) await store.remove('working_calendar', old.$id); }
+    else if (old) await store.update('working_calendar', old.$id, data);
+    else await store.create('working_calendar', data);
+    await syncAllTasks(store);
+    return { saved: true };
+  },
+
+  // ---------- self-learning ----------
+  async 'course.save'(p, actor, store) {
+    const access = await Access.load(store);
+    const old = p.id ? await mustGet(store, 'courses', p.id, 'Course') : undefined;
+    const mine = (id: unknown) => id === actor.id || access.manages(actor, id as string);
+    if (old && !mine(old.member)) throw new ApiError('You can only change your own courses.', 403);
+    const member = actor.role === 'member' ? actor.id : person(access, actor, p.member, 'Member', old?.member);
+    if (!member) throw new ApiError('Member is required.');
+    const done = date(p, 'completed_date', 'Completed date');
+    if (done && done > today()) throw new ApiError('Completed date is in the future. Leave it empty until the course is finished.');
+    const link = text(p, 'link', 'Link', 2000);
+    if (link && !/^https?:\/\/\S+$/i.test(link)) throw new ApiError('The link must start with https://');
+    const data = { course: text(p, 'course', 'Course', 120, true), title: text(p, 'title', 'Title', 300, true), completed_date: done, member, link };
+    if (old) return store.update('courses', old.$id, data, access.group(member));
+    if ((await store.find('courses', { member })).length >= 500) throw new ApiError('This person already has 500 courses, which is the most the page can hold.');
+    return store.create('courses', data, access.group(member));
+  },
+  async 'course.delete'(p, actor, store) {
+    const row = await mustGet(store, 'courses', p.id, 'Course');
+    if (row.member !== actor.id && !(await Access.load(store)).manages(actor, row.member)) throw new ApiError('You can only delete your own courses.', 403);
+    await store.remove('courses', row.$id);
     return { deleted: 1 };
   },
 
   async 'activity.history'(p, actor, store) {
     const row = await mustGet(store, 'activities', p.id, 'Activity');
-    if (actor.role === 'member' && row.assigned_to !== actor.id) throw new ApiError('Your role does not allow this.', 403);
+    if (row.assigned_to !== actor.id && !(await Access.load(store)).managesActivity(actor, row, await store.get('projects', row.project) ?? undefined)) {
+      throw new ApiError('Your role does not allow this.', 403);
+    }
     return (await store.find('activity_updates', { activity: row.$id }))
       .sort((a, b) => b.$createdAt.localeCompare(a.$createdAt));
   },
@@ -310,13 +477,17 @@ const actions: Record<string, Handler> = {
     const existing = await store.find('activities', { project: [...projects.values()].map((r) => r.$id) });
     const idOf = new Map([...projects.values()].map((r) => [r.$id, String(r.project_id)]));
     const seen = new Set(existing.map((a) => duplicateKey(idOf.get(a.project) ?? '', a.name, a.start_date)));
-    const assignee = await person(store, p.assigned_to, 'Default person');
+    const access = await Access.load(store);
+    const assignee = person(access, actor, p.assigned_to, 'Default person');
+    const visible = (project: Row) => actor.role === 'admin' || access.projectReaders(project, existing.filter((a) => a.project === project.$id)).includes(actor.id);
+    const closed = new Set([...projects.values()].filter((x) => !visible(x)).map((x) => String(x.project_id)));
     const touched = new Set<string>();
 
     for (const r of rows) {
       try {
         const projectId = text(r, 'project_id', 'Project_ID', 36, true);
         const name = text(r, 'activity_name', 'Activity_Name', 500, true);
+        if (closed.has(projectId)) throw new ApiError(`Project_ID ${projectId} is used by another group. Ask an administrator.`);
         const start = date(r, 'start_date', 'Start_Date');
         const due = date(r, 'due_date', 'Due_Date');
         const s = status(r);
@@ -330,7 +501,7 @@ const actions: Record<string, Handler> = {
         const activity: Data = {
           name, status: s, progress: syncProgress(s, progress(r)), priority: priority(r),
           start_date: start, due_date: due, completed_date: completed, year: y,
-          assigned_to: assignee, remark: text(r, 'remark', 'Remark', 5000),
+          assigned_to: assignee, created_by: actor.id, remark: text(r, 'remark', 'Remark', 5000),
         };
         activity.stakeholder = await lookup('stakeholders', text(r, 'stakeholder', 'Stakeholder', 120), true);
 
@@ -341,12 +512,12 @@ const actions: Record<string, Handler> = {
           project = await store.create('projects', {
             project_id: projectId, seq: idNumber(projectId), name: projectName, description: '', type,
             status: s, priority: 'Medium', start_date: start, due_date: null, completed_date: completed, year: y,
-            stakeholder: activity.stakeholder, owner: assignee, remark: '', progress: 0, activity_count: 0, imported: true,
-          }, assignee ? [assignee] : []);
+            stakeholder: activity.stakeholder, owner: assignee, remark: '', progress: 0, activity_count: 0, imported: true, created_by: actor.id,
+          }, assignee ? access.group(assignee) : [actor.id]);
           projects.set(projectId, project);
           result.projects++;
         }
-        const row = await newActivity(store, { ...activity, project: project.$id });
+        const row = await newActivity(store, { ...activity, project: project.$id }, project, access);
         await record(store, row, actor, {}, 'Imported from Excel');
         seen.add(key);
         touched.add(project.$id);
@@ -356,13 +527,13 @@ const actions: Record<string, Handler> = {
         result.errors.push({ row: Number(r.row ?? 0), message: e.message });
       }
     }
-    for (const id of touched) await summariseImported(store, id);
+    for (const id of touched) await summariseImported(store, id, access);
     return result;
   },
 };
 
 /** Work out an imported project's dates and status from its activities. */
-async function summariseImported(store: Store, id: string) {
+async function summariseImported(store: Store, id: string, access: Access) {
   const project = await store.get('projects', id);
   if (project?.imported) {
     const acts = await store.find('activities', { project: id });
@@ -377,7 +548,7 @@ async function summariseImported(store: Store, id: string) {
       year: starts[0] ? Number(starts[0].slice(0, 4)) : project.year,
     });
   }
-  await refreshProject(store, id);
+  await refreshProject(store, id, access);
 }
 
 export async function handle(action: string, payload: Payload, userId: string, store: Store): Promise<unknown> {
@@ -386,15 +557,18 @@ export async function handle(action: string, payload: Payload, userId: string, s
 
   let profile = await store.get('profiles', userId);
   if (action === 'profile.ensure') {
-    // A new account waits for an administrator before it can see anything.
-    profile ??= await store.create('profiles', {
-      name: user.name || user.email, email: user.email, role: 'member', department: '', active: false, approved: false,
-    }, [userId], userId);
+    // Sign-up is open. New accounts start as members, who see nothing until work is assigned to them.
+    if (!profile || !profile.approved) {
+      await store.setLabels(userId, ['member']);
+      const start = { role: 'member', active: true, approved: true };
+      profile = profile ? await store.update('profiles', userId, start, [userId])
+        : await store.create('profiles', { name: user.name || user.email, email: user.email, department: '', lead: null, ...start }, [userId], userId);
+    }
     return profile;
   }
   // The label is what database permissions use, so the profile and the label must agree.
   if (!profile?.active || !isRole(profile.role) || !user.labels.includes(profile.role)) {
-    throw new ApiError('An administrator needs to approve your account first.', 403);
+    throw new ApiError('This account is turned off. Ask an administrator.', 403);
   }
   const run = Object.hasOwn(actions, action) ? actions[action] : undefined;
   if (!run) throw new ApiError('Unknown action.', 404);

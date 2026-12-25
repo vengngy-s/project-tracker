@@ -70,9 +70,9 @@ export class MemoryStore implements Store {
     if (user.labels.some((l) => def.permissions.includes(`read("label:${l}")`))) return this.rows(t);
     return def.rowSecurity ? this.rows(t).filter((r) => r.$permissions?.includes(userId)) : [];
   }
-  addUser(id: string, name: string, role?: string, password?: string) {
+  addUser(id: string, name: string, role?: string, password?: string, lead: string | null = null) {
     this.users.set(id, { id, name, email: `${id}@example.com`, labels: role ? [role] : [], password });
     if (role) this.rows('profiles').push({ $id: id, $createdAt: new Date().toISOString(), $updatedAt: new Date().toISOString(),
-      $permissions: [id], name, email: `${id}@example.com`, role, department: '', active: true, approved: true });
+      $permissions: lead ? [id, lead] : [id], lead, name, email: `${id}@example.com`, role, department: '', active: true, approved: true });
   }
 }

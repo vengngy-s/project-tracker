@@ -1,5 +1,5 @@
-import { STATUSES, completionType, today } from '../../functions/api/src/rules';
-import type { ActivityView, ProjectView } from './types';
+import { STATUSES, bauDelay, bauTiming, completionType, today } from '../../functions/api/src/rules';
+import type { ActivityView, BauView, ProjectView } from './types';
 
 export interface DashFilters { year: string; type: string; project: string; stakeholder: string; assigned: string; status: string }
 
@@ -60,4 +60,13 @@ export function punctuality(acts: ActivityView[]) {
     rows: years.map((name) => ({ name, onTime: counted.filter((d) => d.year === name && d.type === 'On Time').length, late: counted.filter((d) => d.year === name && d.type === 'Late').length })),
     noDueDate: done.filter((d) => d.type === 'No Due Date').length,
   };
+}
+
+export function bauStats(rows: BauView[]) {
+  const count = (t: string) => rows.filter((r) => bauTiming(r) === t).length;
+  const onTime = count('On Time'), late = count('Late');
+  const delays = rows.filter((r) => bauTiming(r) === 'Late').map((r) => bauDelay(r));
+  return { onTime, late, overdue: count('Overdue'), open: count('Pending') + count('Not Started'),
+    rate: onTime + late ? `${Math.round((onTime / (onTime + late)) * 100)}%` : '–',
+    delay: delays.length ? `${Math.round((delays.reduce((s, d) => s + d, 0) / delays.length) * 10) / 10} days` : '–' };
 }

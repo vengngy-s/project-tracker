@@ -2,8 +2,7 @@
 
 Tracks all of a team's projects and their activities, with roles, a dashboard, and Excel import and export. Recurring BAU work gets one page of its own and is kept separate from project figures.
 
-**Built so far (Phase 1):** accounts and approval, roles, dashboard, projects, activities, update history, Excel/CSV import and export, search, light and dark mode.
-**Next:** the BAU page and the working calendar (Phase 2), reports (Phase 3), notifications (Phase 4). Their database tables are already created when it is published.
+**What it does:** projects and activities, a dashboard with a timeline, BAU tasks with automatic deadlines, a working calendar with Cambodia's 2027 holidays, self-learning records, a progress page for each person, groups with leads, and Excel/CSV import and export.
 
 ## Try it first, without any account
 
@@ -14,7 +13,7 @@ npm install
 npm run demo
 ```
 
-Open http://localhost:5173 and sign in as `admin@example.com`, `manager@example.com` or `member@example.com`, password `demo-password`. The data is made up and disappears when you stop it. To start with no projects, for example to test your own Excel file, use `EMPTY=1 npm run demo` (PowerShell: `$env:EMPTY=1; npm run demo`).
+Open http://localhost:5173 and sign in as `admin@example.com`, `lead@example.com` or `member@example.com`, password `demo-password`. The data is made up and disappears when you stop it. To start with no projects, for example to test your own Excel file, use `EMPTY=1 npm run demo` (PowerShell: `$env:EMPTY=1; npm run demo`).
 
 ## How it is published
 
@@ -29,20 +28,27 @@ Every push to `main` starts `.github/workflows/deploy.yml`. It runs the tests, t
 After the first successful run, delete the `ADMIN_PASSWORD` and `ADMIN_EMAIL` secrets. They are only used to create the first administrator. If the API key expires, make a new one and replace the secret.
 
 ### Add your team
-Each person creates an account on the sign-in page. You approve them and choose their role under **Team members**.
+Sign-up is open: anyone with the link can create an account. A new account is a Member and sees nothing until work is assigned to it. Then, under **Team members**, an administrator:
+1. gives each lead the **Lead** role
+2. chooses a **Lead** for every member
+
+Turn off any account you do not recognise.
 
 ### Work on it on your own computer
 Copy `.env.example` to `.env`, fill it in, then run `npm install` and `npm run dev`. Git ignores `.env`, and also Excel and CSV files.
 
 ## Who can do what
 
-| | Administrator | Manager | Member |
+| | Administrator | Lead | Member |
 |---|---|---|---|
-| See | Everything | Everything | Projects and activities assigned to them |
-| Create and edit projects and activities, import | Yes | Yes | No |
-| Update status, progress, completed date and remark | Yes | Yes | On their own activities |
-| Delete activities | Yes | Yes | No |
-| Delete projects, manage users and project types | Yes | No | No |
+| See | Everyone | Themselves and their own members | Their own work |
+| Projects, activities, BAU tasks, import | All | Their group's | No |
+| Update status, progress and remark | All | Their group's | Their own |
+| Self-learning records | All | Their group's | Their own |
+| Delete projects, change the calendar, roles, leads and project types | Yes | No | No |
+
+- A project shared by two groups is visible to both. Each lead sees only their own members' activities, but the project's progress covers everyone's.
+- In the code and database, the Lead role is called `manager`.
 
 ## Rules worth knowing
 - Project_ID is text (`01`, `02`, ...) and keeps counting up across years.
@@ -52,6 +58,10 @@ Copy `.env.example` to `.env`, fill it in, then run `npm install` and `npm run d
 - A duplicate is the same Project_ID, activity name and start date.
 - Duration counts calendar days, including the first and last day.
 - "Today" is the date in Cambodia.
+- **BAU deadlines** use the working calendar: Monday to Friday, without holidays, plus any day an administrator changes. Monthly, quarterly and yearly tasks are due on the 5th working day unless the task says otherwise. Weekly tasks are due on the last working day of the week.
+- Each BAU period has its own record. Records are made every night at 00:05, for the current period and the next one. Finished records never change, even if the calendar does.
+- The completion time of a BAU record is the server's clock and cannot be typed in.
+- Holidays are loaded once. After that, edit them in the app: Calendar, then click a day. Add the next year's holidays when they are announced.
 
 ## Free plan limits
 Appwrite's free plan pauses a project after a week without activity and does not include backups. Check https://appwrite.io/pricing for current limits. Until you have backups, export your activities to Excel regularly.
@@ -62,7 +72,9 @@ Appwrite's free plan pauses a project after a week without activity and does not
 |---|---|
 | `src/` | The React website |
 | `functions/api/` | The server function. Every change passes through it, and it checks the role and the values |
-| `functions/api/src/rules.ts` | Shared rules for progress, delays and duplicates |
+| `functions/api/src/rules.ts` | Shared rules for progress, delays, working days and BAU deadlines |
+| `functions/api/src/access.ts` | Who may see and manage which records |
+| `functions/api/src/bau.ts` | Makes and updates BAU records |
 | `scripts/schema.ts` | All tables, columns, indexes and read permissions |
 | `scripts/setup.ts` | Sets up Appwrite and publishes the function and website |
 | `.github/workflows/` | Runs the tests and publishes on every push |

@@ -8,7 +8,7 @@ import type { ActivityView, Lookup, ProjectView, Update } from '../lib/types';
 import { toOptions } from './Filters';
 import { Alert, Button, Field, Input, Modal, Progress, Select, StatusBadge, Textarea, useFeedback } from './ui';
 
-function useSave(onDone: () => void) {
+export function useSave(onDone: () => void) {
   const { refresh } = useData();
   const { toast } = useFeedback();
   const [busy, setBusy] = useState(false);
@@ -18,6 +18,12 @@ function useSave(onDone: () => void) {
     try { await work(); await refresh(); toast(done); onDone(); } catch (e) { setError(message(e)); } finally { setBusy(false); }
   };
   return { busy, error, run };
+}
+/** People who can be chosen: everyone for administrators, their own group for leads. The current person stays on the list. */
+export function usePeopleOptions(current: string | null | undefined) {
+  const { people, nameOf } = useData();
+  const list = toOptions(people.filter((p) => p.active || p.$id === current));
+  return current && !list.some((o) => o.value === current) ? [...list, { value: current, label: nameOf(current) }] : list;
 }
 /** Active items, plus the one already chosen even if it has since been switched off. */
 const choices = (rows: Lookup[], current: string) => toOptions(rows.filter((r) => r.active || r.$id === current));
@@ -45,13 +51,14 @@ function StakeholderField({ value, onChange }: { value: string; onChange: (id: s
   );
 }
 
-const DateField = ({ label, value, onChange, min, hint }: { label: string; value: string; onChange: (v: string) => void; min?: string; hint?: string }) => (
+export const DateField = ({ label, value, onChange, min, hint }: { label: string; value: string; onChange: (v: string) => void; min?: string; hint?: string }) => (
   <Field label={label} hint={hint} error={value && min && value < min ? 'Before the start date' : undefined}>
     {(id) => <Input id={id} type="date" value={value} min={min || undefined} onChange={(e) => onChange(e.target.value)} />}</Field>
 );
 
 export function ProjectForm({ project, onClose }: { project?: ProjectView; onClose: () => void }) {
-  const { types, people } = useData();
+  const { types } = useData();
+  const owners = usePeopleOptions(project?.owner);
   const { busy, error, run } = useSave(onClose);
   const [f, setF] = useState({
     name: project?.name ?? '', description: project?.description ?? '', type: project?.type ?? '', status: project?.status ?? 'Not Started' as Status, progress: project?.progress ?? 0,
@@ -81,7 +88,7 @@ export function ProjectForm({ project, onClose }: { project?: ProjectView; onClo
         <DateField label="Start date" value={f.start_date} onChange={set('start_date')} />
         <DateField label="Due date" value={f.due_date} min={f.start_date} onChange={set('due_date')} />
         {f.status === 'Done' && <DateField label="Completed date" value={f.completed_date} min={f.start_date} hint="Today if left empty" onChange={set('completed_date')} />}
-        <Field label="Owner">{(id) => <Select id={id} empty="None" value={f.owner} options={toOptions(people.filter((p) => p.active || p.$id === f.owner))} onChange={(e) => set('owner')(e.target.value)} />}</Field>
+        <Field label="Owner">{(id) => <Select id={id} empty="None" value={f.owner} options={owners} onChange={(e) => set('owner')(e.target.value)} />}</Field>
         <Field label="Year" hint="Taken from the start date if left empty">{(id) => <Input id={id} type="number" min={2000} max={2100} value={f.year} onChange={(e) => set('year')(e.target.value)} />}</Field>
         <Field label="Remark" className="sm:col-span-2">{(id) => <Textarea id={id} maxLength={5000} value={f.remark} onChange={(e) => set('remark')(e.target.value)} />}</Field>
         <div className="grid gap-3 sm:col-span-2">
@@ -94,7 +101,7 @@ export function ProjectForm({ project, onClose }: { project?: ProjectView; onClo
 }
 
 /** Status and progress move together, following the same rules the server applies. */
-function StatusProgress({ status, progress, hint, onChange }: { status: Status; progress: number; hint?: string; onChange: (s: Status, p: number) => void }) {
+export function StatusProgress({ status, progress, hint, onChange }: { status: Status; progress: number; hint?: string; onChange: (s: Status, p: number) => void }) {
   const move = (value: string) => {
     const p = Math.min(100, Math.max(0, Math.round(Number(value) || 0)));
     const s = statusFromProgress(status, p);
@@ -115,13 +122,14 @@ function StatusProgress({ status, progress, hint, onChange }: { status: Status; 
 
 export function ActivityDialog({ activity, projectRef, onClose }: { activity?: ActivityView; projectRef?: string; onClose: () => void }) {
   const me = useMe();
-  const { projects, people } = useData();
+  const { projects, activities } = useData();
+  const assignees = usePeopleOptions(activity?.assigned_to);
   const { confirm } = useFeedback();
   const { busy, error, run } = useSave(onClose);
   const [f, setF] = useState({
     project: activity?.project ?? projectRef ?? '', name: activity?.name ?? '', status: activity?.status ?? 'Not Started' as Status, progress: activity?.progress ?? 0,
     priority: activity?.priority ?? 'Medium', start_date: activity?.start_date ?? today(), due_date: activity?.due_date ?? '', completed_date: activity?.completed_date ?? '',
-    year: String(activity?.year ?? ''), stakeholder: activity?.stakeholder ?? '', assigned_to: activity?.assigned_to ?? '', remark: activity?.remark ?? '', note: '',
+    year: String(activity?.year ?? ''), stakeholder: activity?.stakeholder ?? '', assigned_to: activity?.assigned_to ?? '', remark: activity?.remark ?? '', note: '', waits_for: activity?.waits_for ?? '',
   });
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   const submit = (e: FormEvent) => {
@@ -142,7 +150,7 @@ export function ActivityDialog({ activity, projectRef, onClose }: { activity?: A
         {me.isStaff ? (
           <>
             <Field label="Project" className="sm:col-span-2">{(id) => <Select id={id} required empty="Choose a project" value={f.project} options={projectOptions}
-              onChange={(e) => { const p = projects.find((x) => x.$id === e.target.value); setF((x) => ({ ...x, project: e.target.value, stakeholder: x.stakeholder || p?.stakeholder || '' })); }} />}</Field>
+              onChange={(e) => { const p = projects.find((x) => x.$id === e.target.value); setF((x) => ({ ...x, project: e.target.value, waits_for: '', stakeholder: x.stakeholder || p?.stakeholder || '' })); }} />}</Field>
             <Field label="Activity name" className="sm:col-span-2">{(id) => <Textarea id={id} rows={2} required maxLength={500} value={f.name} onChange={(e) => set('name')(e.target.value)} />}</Field>
           </>
         ) : <p className="text-base font-medium sm:col-span-2">{activity?.name}</p>}
@@ -150,10 +158,12 @@ export function ActivityDialog({ activity, projectRef, onClose }: { activity?: A
         {f.status === 'Done' && <DateField label="Completed date" value={f.completed_date} min={f.start_date} hint="Today if left empty" onChange={set('completed_date')} />}
         {me.isStaff && (
           <>
-            <Field label="Assigned to">{(id) => <Select id={id} empty="Nobody yet" value={f.assigned_to} options={toOptions(people.filter((p) => p.active || p.$id === f.assigned_to))} onChange={(e) => set('assigned_to')(e.target.value)} />}</Field>
+            <Field label="Assigned to">{(id) => <Select id={id} empty="Nobody yet" value={f.assigned_to} options={assignees} onChange={(e) => set('assigned_to')(e.target.value)} />}</Field>
             <Field label="Priority">{(id) => <Select id={id} value={f.priority} options={PRIORITIES} onChange={(e) => set('priority')(e.target.value)} />}</Field>
             <DateField label="Start date" value={f.start_date} onChange={set('start_date')} />
             <DateField label="Due date" value={f.due_date} min={f.start_date} hint="Needed for on-time and overdue tracking" onChange={set('due_date')} />
+            <Field label="Waits for" hint="The activity that must finish first">{(id) => <Select id={id} empty="Nothing" value={f.waits_for}
+              options={activities.filter((a) => a.project === f.project && a.$id !== activity?.$id).map((a) => ({ value: a.$id, label: `${a.activity_id} · ${a.name}` }))} onChange={(e) => set('waits_for')(e.target.value)} />}</Field>
             <StakeholderField value={f.stakeholder} onChange={set('stakeholder')} />
             <Field label="Year" hint="Taken from the start date if left empty">{(id) => <Input id={id} type="number" min={2000} max={2100} value={f.year} onChange={(e) => set('year')(e.target.value)} />}</Field>
           </>

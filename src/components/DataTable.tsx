@@ -48,7 +48,7 @@ export function DataTable<T extends { $id: string }>({ rows, columns, initialSor
                   <tr key={r.$id} onClick={() => onOpen(r)} className="cursor-pointer hover:bg-muted/50">
                     {columns.map((c, i) => (
                       <td key={c.key} className={clsx('px-3 py-2.5 align-top', c.className ?? 'whitespace-nowrap')}>
-                        {i === 0 ? <button className="font-medium text-primary hover:underline" onClick={(e) => { e.stopPropagation(); onOpen(r); }}>{c.render(r)}</button> : c.render(r)}
+                        {i === 0 ? <button className="text-left font-medium text-primary hover:underline" onClick={(e) => { e.stopPropagation(); onOpen(r); }}>{c.render(r)}</button> : c.render(r)}
                       </td>
                     ))}
                   </tr>

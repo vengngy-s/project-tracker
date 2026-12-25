@@ -60,7 +60,8 @@ export class AppwriteStore implements Store {
   async update(tableId: string, rowId: string, data: Data, readers?: string[]): Promise<Row> {
     try {
       return (await this.db.updateRow({
-        databaseId: this.databaseId, tableId, rowId, data, permissions: perms(readers),
+        databaseId: this.databaseId, tableId, rowId, permissions: perms(readers),
+        data: Object.keys(data).length ? data : undefined,
       })) as Row;
     } catch (e) {
       if (code(e) === 409) throw new ConflictError('That record already exists.');

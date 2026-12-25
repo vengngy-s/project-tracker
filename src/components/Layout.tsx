@@ -1,9 +1,10 @@
 import { clsx } from 'clsx';
-import { FolderKanban, LayoutDashboard, ListChecks, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Search, Settings, Upload, Users, X } from 'lucide-react';
+import { CalendarDays, ChartNoAxesColumn, FolderKanban, GraduationCap, LayoutDashboard, ListChecks, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Repeat, Search, Settings, Upload, Users, X } from 'lucide-react';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { isDemo } from '../lib/api';
 import { useAuth, useData, useMe } from '../lib/data';
+import { ROLE_NAME } from '../lib/format';
 import { Alert, Button, Input, Loading } from './ui';
 
 export function Layout() {
@@ -17,7 +18,9 @@ export function Layout() {
 
   const links = [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard, show: true }, { to: '/projects', label: 'Projects', icon: FolderKanban, show: true },
-    { to: '/activities', label: 'Activities', icon: ListChecks, show: true }, { to: '/import', label: 'Excel import', icon: Upload, show: me.isStaff },
+    { to: '/activities', label: 'Activities', icon: ListChecks, show: true }, { to: '/bau', label: 'BAU', icon: Repeat, show: true },
+    { to: '/calendar', label: 'Calendar', icon: CalendarDays, show: true }, { to: '/learning', label: 'Self-Learning', icon: GraduationCap, show: true },
+    { to: `/team/${me.$id}`, label: 'My progress', icon: ChartNoAxesColumn, show: !me.isStaff }, { to: '/import', label: 'Excel import', icon: Upload, show: me.isStaff },
     { to: '/team', label: 'Team members', icon: Users, show: me.isStaff }, { to: '/settings', label: 'Settings', icon: Settings, show: true },
   ].filter((l) => l.show);
 
@@ -28,7 +31,7 @@ export function Layout() {
         <div className="flex h-14 items-center gap-2.5 border-b px-4">
           <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="size-7" /><span className={clsx('font-semibold whitespace-nowrap', slim && 'lg:hidden')}>Project Tracker</span>
         </div>
-        <nav className="grid gap-1 p-2.5" aria-label="Main">
+        <nav className="grid gap-1 overflow-y-auto p-2.5" aria-label="Main">
           {links.map(({ to, label, icon: Icon }) => (
             <NavLink key={to} to={to} end={to === '/'} title={slim ? label : undefined} aria-label={label}
               className={({ isActive }) => clsx('flex h-9 items-center gap-3 rounded-lg px-3 font-medium', isActive ? 'bg-soft text-soft-fg' : 'text-muted-fg hover:bg-muted hover:text-fg')}>
@@ -37,7 +40,7 @@ export function Layout() {
           ))}
         </nav>
         <div className="mt-auto border-t p-2.5">
-          <div className={clsx('px-3 py-2', slim && 'lg:hidden')}><p className="truncate font-medium">{me.name}</p><p className="text-xs text-muted-fg capitalize">{me.role}</p></div>
+          <div className={clsx('px-3 py-2', slim && 'lg:hidden')}><p className="truncate font-medium">{me.name}</p><p className="text-xs text-muted-fg">{ROLE_NAME[me.role]}</p></div>
           <button onClick={() => signOut()} title="Sign out" className="flex h-9 w-full items-center gap-3 rounded-lg px-3 text-muted-fg hover:bg-muted hover:text-fg"><LogOut className="size-4.5 shrink-0" /><span className={clsx(slim && 'lg:hidden')}>Sign out</span></button>
         </div>
       </aside>

@@ -1,73 +1,73 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ROLES, type Role } from '../../functions/api/src/rules';
 import { Button, Card, Input, PageHeader, Select, Tag, useFeedback } from '../components/ui';
 import { call, message } from '../lib/api';
 import { useData, useMe } from '../lib/data';
+import { ROLE_NAME, plural } from '../lib/format';
 import type { Profile } from '../lib/types';
+
+const roles = ROLES.map((r) => ({ value: r, label: ROLE_NAME[r] }));
 
 export default function Team() {
   const me = useMe();
-  const { people, activities } = useData();
-  const waiting = people.filter((p) => !p.approved);
-  const rest = people.filter((p) => p.approved);
-  const load = (id: string) => {
-    const mine = activities.filter((a) => a.assigned_to === id && a.status !== 'Cancelled');
-    return { open: mine.filter((a) => a.status !== 'Done').length, done: mine.filter((a) => a.status === 'Done').length, overdue: mine.filter((a) => a.overdue).length };
-  };
+  const { people } = useData();
+  const leads = people.filter((p) => p.role === 'manager');
+  const without = people.filter((p) => p.role === 'member' && !p.lead);
+  const groups = me.isAdmin
+    ? [{ title: 'No lead yet', note: 'Only administrators can see these people. Choose a lead for each one.', rows: without },
+      ...leads.map((l) => ({ title: `${l.name}'s group`, note: '', rows: [l, ...people.filter((p) => p.lead === l.$id)] })),
+      { title: 'Administrators and anyone reporting to them', note: '', rows: people.filter((p) => p.role === 'admin' || (p.role === 'member' && p.lead && !leads.some((l) => l.$id === p.lead))) }]
+    : [{ title: 'Your group', note: '', rows: [...people].sort((a, b) => +(b.$id === me.$id) - +(a.$id === me.$id)) }];
   return (
     <>
-      <PageHeader title="Team members" sub="People create their own account on the sign-in page, then an administrator approves it here." />
-      {waiting.length > 0 && <Card className="mb-5 p-5"><h2 className="mb-3 text-lg font-semibold">Waiting for approval</h2><div className="grid gap-3">{waiting.map((p) => <Approve key={p.$id} person={p} allowed={me.isAdmin} />)}</div></Card>}
-      <Card className="overflow-x-auto">
-        <table className="w-full text-left">
-          <thead className="border-b bg-muted/60 text-xs text-muted-fg"><tr>{['Name', 'Role', 'Department', 'Open', 'Done', 'Overdue', 'Account', ''].map((h) => <th key={h} className="px-4 py-2.5 font-medium">{h}</th>)}</tr></thead>
-          <tbody className="divide-y">{rest.map((p) => <PersonRow key={p.$id} person={p} work={load(p.$id)} editable={me.isAdmin} self={p.$id === me.$id} />)}</tbody>
-        </table>
-      </Card>
+      <PageHeader title="Team members" sub="People create their own account on the sign-in page. Click a name to see all of that person's work." />
+      {me.isAdmin && !leads.length && <p className="mb-5 rounded-lg bg-soft px-4 py-3 text-soft-fg">To set up a group, give someone the Lead role, then choose that lead for each member.</p>}
+      {groups.filter((g) => g.rows.length).map((g) => (
+        <section key={g.title} className="mb-6">
+          <h2 className="text-lg font-semibold">{g.title} <span className="font-normal text-muted-fg">{plural(g.rows.length, 'person', 'people')}</span></h2>{g.note && <p className="text-muted-fg">{g.note}</p>}
+          <Card className="mt-3 overflow-x-auto"><table className="w-full min-w-[820px] table-fixed text-left">
+            <thead className="border-b bg-muted/60 text-xs text-muted-fg"><tr>{[['Name', 'w-[23%]'], ['Role', 'w-[14%]'], ['Lead', 'w-[15%]'], ['Department', 'w-[15%]'], ['Open', ''], ['Done', ''], ['Overdue', ''], ['', 'w-[17%]']].map(([h, w], i) => <th key={i} className={`px-3 py-2.5 font-medium ${w}`}>{h}</th>)}</tr></thead>
+            <tbody className="divide-y">{g.rows.map((p) => <PersonRow key={p.$id} person={p} />)}</tbody></table></Card>
+        </section>
+      ))}
     </>
   );
 }
-const roles = ROLES.map((r) => ({ value: r, label: r[0].toUpperCase() + r.slice(1) }));
 
-function useUserSave() {
-  const { refresh } = useData();
-  const { toast } = useFeedback();
+function PersonRow({ person: p }: { person: Profile }) {
+  const me = useMe();
+  const { people, activities, nameOf, refresh } = useData();
+  const { confirm, toast } = useFeedback();
   const [busy, setBusy] = useState(false);
-  return { busy, save: async (p: Profile, change: { role: Role; active: boolean; department?: string | null }, done: string) => {
+  const [f, setF] = useState<{ role: Role; department: string; lead: string } | null>(null);
+  const self = p.$id === me.$id;
+  const mine = activities.filter((a) => a.assigned_to === p.$id && a.status !== 'Cancelled');
+  const overdue = mine.filter((a) => a.overdue).length;
+  const members = people.filter((x) => x.lead === p.$id).length;
+  const save = async (change: object, done: string) => {
     setBusy(true);
-    try { await call('user.update', { id: p.$id, department: p.department, ...change }); await refresh(); toast(done); return true; }
-    catch (e) { toast(message(e), true); return false; } finally { setBusy(false); }
-  } };
-}
-function Approve({ person, allowed }: { person: Profile; allowed: boolean }) {
-  const [role, setRole] = useState<Role>('member');
-  const { busy, save } = useUserSave();
-  return (
-    <div className="flex flex-wrap items-center gap-3">
-      <div className="min-w-48 flex-1"><p className="font-medium">{person.name}</p><p className="text-muted-fg">{person.email}</p></div>
-      {allowed ? <><Select aria-label={`Role for ${person.name}`} className="w-36" options={roles} value={role} onChange={(e) => setRole(e.target.value as Role)} />
-        <Button busy={busy} onClick={() => save(person, { role, active: true }, `${person.name} can now sign in`)}>Approve</Button></> : <span className="text-muted-fg">An administrator needs to approve this</span>}
-    </div>
-  );
-}
-function PersonRow({ person: p, work, editable, self }: { person: Profile; work: { open: number; done: number; overdue: number }; editable: boolean; self: boolean }) {
-  const { confirm } = useFeedback();
-  const { busy, save } = useUserSave();
-  const [f, setF] = useState<{ role: Role; department: string } | null>(null);
+    try { await call('user.update', { id: p.$id, role: p.role, department: p.department, lead: p.lead, active: p.active, ...change }); await refresh(); toast(done); setF(null); } catch (e) { toast(message(e), true); } finally { setBusy(false); }
+  };
+  const submit = async () => {
+    if (f!.role === 'member' && p.role !== 'member' && members && !await confirm({ title: `Make ${p.name} a member?`, body: `${plural(members, 'person')} in this group will have no lead until you choose a new one.`, action: 'Change role' })) return;
+    if (f!.role === 'admin' && p.role !== 'admin' && !await confirm({ title: `Make ${p.name} an administrator?`, body: 'They will see everyone and everything, and can change roles and delete projects.', action: 'Make administrator' })) return;
+    await save(f!, 'Saved');
+  };
   const toggle = async () => {
-    if (p.active && !await confirm({ title: `Turn off ${p.name}'s account?`, body: 'They will not be able to sign in. Their projects and activities stay as they are, and you can turn the account on again later.', action: 'Turn off account' })) return;
-    await save(p, { role: p.role, active: !p.active }, p.active ? 'Account turned off' : 'Account turned on');
+    if (p.active && !await confirm({ title: `Turn off ${p.name}'s account?`, body: 'They will not be able to sign in. Their work stays as it is, and you can turn the account on again later.', action: 'Turn off account' })) return;
+    await save({ active: !p.active }, p.active ? 'Account turned off' : 'Account turned on');
   };
   return (
     <tr>
-      <td className="px-4 py-3"><p className="font-medium">{p.name}</p><p className="text-muted-fg">{p.email}</p></td>
-      <td className="px-4 py-3 capitalize">{f && !self ? <Select aria-label="Role" className="w-32" options={roles} value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as Role })} /> : p.role}</td>
-      <td className="px-4 py-3">{f ? <Input aria-label="Department" className="w-44" maxLength={120} value={f.department} onChange={(e) => setF({ ...f, department: e.target.value })} /> : p.department}</td>
-      <td className="px-4 py-3 tabular-nums">{work.open}</td><td className="px-4 py-3 tabular-nums">{work.done}</td><td className={`px-4 py-3 tabular-nums ${work.overdue ? 'text-danger' : ''}`}>{work.overdue}</td>
-      <td className="px-4 py-3">{p.active ? <Tag tone="info">On</Tag> : <Tag>Off</Tag>}</td>
-      <td className="px-4 py-3"><div className="flex justify-end gap-2">{editable && (f
-        ? <><Button variant="outline" onClick={() => setF(null)}>Cancel</Button><Button busy={busy} onClick={async () => { if (await save(p, { ...f, active: p.active }, 'Saved')) setF(null); }}>Save</Button></>
-        : <><Button variant="ghost" onClick={() => setF({ role: p.role, department: p.department ?? '' })}>Edit</Button>{!self && <Button variant="ghost" busy={busy} onClick={toggle}>{p.active ? 'Turn off' : 'Turn on'}</Button>}</>)}</div></td>
+      <td className="px-3 py-3"><Link to={`/team/${p.$id}`} className="font-medium text-primary hover:underline">{p.name}</Link> {!p.active && <Tag>Off</Tag>}<p className="truncate text-muted-fg" title={p.email}>{p.email}</p></td>
+      <td className="px-3 py-3">{f && !self ? <Select aria-label="Role" options={roles} value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as Role })} /> : ROLE_NAME[p.role]}</td>
+      <td className="px-3 py-3">{f && f.role === 'member' ? <Select aria-label="Lead" empty="No lead" options={people.filter((x) => x.role !== 'member' && x.active && x.$id !== p.$id).map((x) => ({ value: x.$id, label: x.name }))} value={f.lead} onChange={(e) => setF({ ...f, lead: e.target.value })} /> : nameOf(p.lead)}</td>
+      <td className="px-3 py-3">{f ? <Input aria-label="Department" maxLength={120} value={f.department} onChange={(e) => setF({ ...f, department: e.target.value })} /> : p.department}</td>
+      <td className="px-3 py-3 tabular-nums">{mine.filter((a) => a.status !== 'Done').length}</td><td className="px-3 py-3 tabular-nums">{mine.filter((a) => a.status === 'Done').length}</td><td className={`px-3 py-3 tabular-nums ${overdue ? 'text-danger' : ''}`}>{overdue}</td>
+      <td className="px-3 py-3"><div className="flex justify-end gap-1">{me.isAdmin && (f
+        ? <><Button variant="outline" className="px-2.5" onClick={() => setF(null)}>Cancel</Button><Button className="px-2.5" busy={busy} onClick={submit}>Save</Button></>
+        : <><Button variant="ghost" className="px-2.5" onClick={() => setF({ role: p.role, department: p.department ?? '', lead: p.lead ?? '' })}>Edit</Button>{!self && <Button variant="ghost" className="px-2.5" busy={busy} onClick={toggle}>{p.active ? 'Turn off' : 'Turn on'}</Button>}</>)}</div></td>
     </tr>
   );
 }

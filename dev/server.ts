@@ -5,7 +5,7 @@
 import { createServer, type IncomingMessage } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { ApiError, handle } from '../functions/api/src/handlers';
-import { PROJECT_TYPES } from '../scripts/schema';
+import { HOLIDAYS, PROJECT_TYPES } from '../scripts/schema';
 import { MemoryStore } from './memory-store';
 import { seed } from './seed';
 
@@ -14,8 +14,11 @@ const sessions = new Map<string, string>();
 const PORT = 4100;
 
 store.addUser('admin', 'Demo Admin', 'admin', 'demo-password');
-store.addUser('manager', 'Demo Manager', 'manager', 'demo-password');
-store.addUser('member', 'Demo Member', 'member', 'demo-password');
+store.addUser('lead', 'Demo Lead', 'manager', 'demo-password');
+store.addUser('member', 'Demo Member', 'member', 'demo-password', 'lead');
+store.addUser('lead2', 'Demo Lead Two', 'manager', 'demo-password');
+store.addUser('member2', 'Demo Member Two', 'member', 'demo-password', 'lead2');
+for (const [date, holiday_name] of HOLIDAYS) await store.create('working_calendar', { date, day_name: '', working_status: 'OFF', holiday_name, remark: '' });
 for (const name of PROJECT_TYPES) await handle('lookup.save', { kind: 'type', name }, 'admin', store);
 if (!process.env.EMPTY) await seed(store);
 

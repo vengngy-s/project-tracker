@@ -3,7 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { STATUSES } from '../../functions/api/src/rules';
 import { FilterBar, toOptions, useFilters, yearsOf } from '../components/Filters';
-import { Card, Empty, PageHeader } from '../components/ui';
+import { Timeline } from '../components/Timeline';
+import { Card, Empty, Figures, PageHeader } from '../components/ui';
 import { useData, useMe } from '../lib/data';
 import { STATUS_VAR, plural } from '../lib/format';
 import { applyFilters, byStatus, completedByMonth, kpis, projectsByYear, punctuality, tally, type Point } from '../lib/stats';
@@ -16,7 +17,7 @@ const short = (s: string) => (s.length > 22 ? s.slice(0, 21) + '…' : s);
 
 export default function Dashboard() {
   const me = useMe();
-  const { projects, activities, types, stakeholders, people } = useData();
+  const { projects, activities, types, stakeholders, people, milestones } = useData();
   const filters = useFilters(KEYS);
   const f = filters.values;
   const { projs, acts } = useMemo(() => applyFilters(projects, activities, f), [projects, activities, JSON.stringify(f)]);
@@ -37,16 +38,15 @@ export default function Dashboard() {
   ];
   return (
     <>
-      <PageHeader title="Dashboard" sub={me.isStaff ? undefined : 'Work assigned to you'} />
+      <PageHeader title="Dashboard" sub={me.isAdmin ? undefined : me.isStaff ? 'Your work and your members’ work' : 'Work assigned to you'} />
       <FilterBar state={filters} filters={[
         { key: 'year', label: 'All years', options: yearsOf([...projects, ...activities]) }, { key: 'type', label: 'All types', options: toOptions(types) },
         { key: 'project', label: 'All projects', options: projects.map((p) => ({ value: p.$id, label: `${p.project_id} · ${p.name}` })) },
         { key: 'stakeholder', label: 'All stakeholders', options: toOptions(stakeholders) },
         ...(me.isStaff ? [{ key: 'assigned' as const, label: 'Everyone', options: toOptions(people) }] : []), { key: 'status', label: 'All statuses', options: STATUSES },
       ]} />
-      <Card className="mb-4 grid grid-cols-2 gap-px overflow-hidden bg-line md:grid-cols-4">
-        {cards.map(([name, value, tone]) => <div key={name} className="bg-card px-4 py-3.5"><p className="text-muted-fg">{name}</p><p className={`mt-1 text-2xl font-semibold ${tone ?? ''}`}>{value}</p></div>)}
-      </Card>
+      <Figures items={cards} />
+      <Timeline projects={projs} activities={acts} milestones={milestones} />
       <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
         <Chart title="Project progress" sub="The 10 least complete projects" empty={!progress.length} className="xl:col-span-2" height={320}>
           <BarChart data={progress} layout="vertical" margin={{ right: 44 }}>

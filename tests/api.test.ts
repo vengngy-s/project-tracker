@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MemoryStore } from '../dev/memory-store';
 import { handle } from '../functions/api/src/handlers';
-import { completionType, delayDays, durationDays, projectProgress, statusFromProgress, syncProgress, today } from '../functions/api/src/rules';
+import { HOLIDAYS } from '../scripts/schema';
+import { addDays, bauDelay, bauPeriods, bauTiming, completionType, delayDays, periodLabel, durationDays, projectProgress, statusFromProgress, syncProgress, today } from '../functions/api/src/rules';
 
 let s: MemoryStore;
 let type: string;
@@ -10,7 +11,8 @@ const as = (user: string, action: string, payload: object = {}) => handle(action
 beforeEach(async () => {
   s = new MemoryStore();
   s.addUser('boss', 'Boss', 'admin'); s.addUser('mia', 'Mia', 'manager');
-  s.addUser('sean', 'Sean', 'member'); s.addUser('dara', 'Dara', 'member');
+  s.addUser('sean', 'Sean', 'member', undefined, 'mia'); s.addUser('dara', 'Dara', 'member', undefined, 'mia');
+  s.addUser('lia', 'Lia', 'manager'); s.addUser('tola', 'Tola', 'member', undefined, 'lia');
   type = (await as('boss', 'lookup.save', { kind: 'type', name: 'General' })).$id;
 });
 const project = (x = {}) => as('mia', 'project.create', { name: 'P', type, ...x });
@@ -46,14 +48,20 @@ describe('rules', () => {
 });
 
 describe('accounts', () => {
-  it('makes new accounts wait for approval', async () => {
+  it('lets new accounts in as members who see nothing yet', async () => {
+    await project();
     s.addUser('new', 'New');
-    expect(await as('new', 'profile.ensure')).toMatchObject({ role: 'member', active: false });
-    await expect(as('new', 'project.create', {})).rejects.toThrow(/approve/);
-    expect(s.visible('profiles', 'new')).toHaveLength(1);
-    expect(s.visible('project_types', 'new')).toHaveLength(0);
-    await as('boss', 'user.update', { id: 'new', role: 'manager', active: true });
-    expect((await as('new', 'project.create', { name: 'X', type })).project_id).toBe('01');
+    expect(await as('new', 'profile.ensure')).toMatchObject({ role: 'member', active: true });
+    for (const t of ['projects', 'activities', 'stakeholders', 'bau_cycles', 'courses']) expect(s.visible(t, 'new')).toHaveLength(0);
+    expect(s.visible('profiles', 'new').map((p) => p.$id)).toEqual(['new']);
+    await expect(as('new', 'project.create', { name: 'X', type })).rejects.toThrow(/role/);
+    expect(s.visible('profiles', 'mia').map((p) => p.$id)).not.toContain('new');
+  });
+  it('lets in people who were waiting under the old rule', async () => {
+    s.addUser('old', 'Old');
+    await s.create('profiles', { name: 'Old', email: 'o@example.com', role: 'member', department: '', active: false, approved: false }, ['old'], 'old');
+    expect(await as('old', 'profile.ensure')).toMatchObject({ active: true, approved: true });
+    expect(s.users.get('old')!.labels).toEqual(['member']);
   });
   it('blocks role changes by anyone but an administrator', async () => {
     for (const u of ['mia', 'sean']) await expect(as(u, 'user.update', { id: u, role: 'admin', active: true })).rejects.toThrow(/role/);
@@ -62,7 +70,8 @@ describe('accounts', () => {
   it('locks out a deactivated user', async () => {
     await as('boss', 'user.update', { id: 'sean', role: 'member', active: false });
     expect(s.users.get('sean')).toMatchObject({ labels: [], blocked: true });
-    await expect(as('sean', 'profile.update', { name: 'x' })).rejects.toThrow(/approve/);
+    await expect(as('sean', 'profile.update', { name: 'x' })).rejects.toThrow(/turned off/);
+    expect(await as('sean', 'profile.ensure')).toMatchObject({ active: false });
   });
 });
 
@@ -84,7 +93,7 @@ describe('projects and activities', () => {
     await activity(p, { assigned_to: 'sean' }); await activity(p, { name: 'B', assigned_to: 'dara' });
     expect(s.visible('activities', 'sean')).toHaveLength(1);
     expect(s.visible('projects', 'sean')).toHaveLength(1);
-    expect(s.visible('projects', 'mia')).toHaveLength(2);
+    expect(s.visible('projects', 'boss')).toHaveLength(2);
   });
   it('moves access when an activity is reassigned', async () => {
     const p = await project(); const a = await activity(p, { assigned_to: 'sean' });
@@ -116,6 +125,160 @@ describe('projects and activities', () => {
     await expect(as('mia', 'project.delete', { id: p.$id })).rejects.toThrow(/role/);
     await as('boss', 'project.delete', { id: p.$id });
     for (const t of ['projects', 'activities', 'activity_updates']) expect(await s.find(t)).toHaveLength(0);
+  });
+});
+
+describe('leads and their groups', () => {
+  it('shows each lead only their own group, even on a shared project', async () => {
+    const p = await project();
+    await activity(p, { assigned_to: 'sean', status: 'Done' });
+    expect(s.visible('projects', 'lia')).toHaveLength(0);
+    await as('boss', 'activity.create', { project: p.$id, name: 'B', assigned_to: 'tola' });
+    expect(s.visible('activities', 'mia').map((a) => a.name)).toEqual(['A']);
+    expect(s.visible('activities', 'lia').map((a) => a.name)).toEqual(['B']);
+    expect(s.visible('projects', 'lia')[0].progress).toBe(50);
+    await expect(as('lia', 'project.update', { ...p, id: p.$id })).rejects.toThrow(/another group/);
+    await as('lia', 'activity.create', { project: p.$id, name: 'C', assigned_to: 'lia' });
+  });
+  it('stops a lead from touching another group', async () => {
+    const p = await project(); const a = await activity(p, { assigned_to: 'sean' });
+    await expect(activity(p, { name: 'B', assigned_to: 'tola' })).rejects.toThrow(/own members/);
+    for (const x of ['activity.update', 'activity.progress', 'activity.delete', 'activity.history']) await expect(as('lia', x, { ...a, id: a.$id })).rejects.toThrow();
+    await expect(as('lia', 'activity.create', { project: p.$id, name: 'Z' })).rejects.toThrow(/another group/);
+    await as('boss', 'import.commit', { rows: [excel({ project_id: '55' })], assigned_to: 'sean' });
+    expect((await as('lia', 'import.commit', { rows: [excel({ project_id: '55', activity_name: 'x' })] })).errors[0].message).toMatch(/another group/);
+  });
+  it('moves everything when a member changes lead', async () => {
+    const p = await project(); await activity(p, { assigned_to: 'sean' });
+    await as('sean', 'course.save', { course: 'Udemy', title: 'SQL' });
+    await as('mia', 'bau.save', { name: 'Report', frequency: 'Monthly', assigned_to: 'sean' });
+    await as('boss', 'user.update', { id: 'sean', role: 'member', active: true, lead: 'lia' });
+    for (const t of ['activities', 'projects', 'courses', 'bau_cycles', 'bau_templates']) {
+      expect(s.visible(t, 'lia').length, t).toBeGreaterThan(0);
+      expect(s.visible(t, 'sean').length, t).toBeGreaterThan(0);
+    }
+    for (const t of ['activities', 'courses', 'bau_cycles', 'bau_templates']) expect(s.visible(t, 'mia'), t).toHaveLength(0);
+    expect(s.visible('projects', 'mia')).toHaveLength(1); // Mia created it and nobody owns it yet
+  });
+  it('clears the group when a lead becomes a member', async () => {
+    const p = await project({ owner: 'sean' });
+    await as('boss', 'user.update', { id: 'mia', role: 'member', active: true });
+    expect((await s.get('profiles', 'sean'))!.lead).toBeNull();
+    expect(s.visible('projects', 'mia')).toHaveLength(0);
+    expect(s.visible('projects', 'sean')[0].$id).toBe(p.$id);
+    await expect(as('boss', 'user.update', { id: 'sean', role: 'member', active: true, lead: 'dara' })).rejects.toThrow(/not a lead/);
+  });
+  it('gives out names only for IDs the caller already has', async () => {
+    expect(await as('sean', 'names', { ids: ['lia', 'nobody'] })).toEqual({ lia: 'Lia' });
+  });
+});
+
+describe('links between activities and key dates', () => {
+  it('keeps "waits for" inside the project and free of loops', async () => {
+    const p = await project(), q = await project();
+    const a = await activity(p, { assigned_to: 'sean' }), b = await activity(p, { name: 'B', waits_for: a.$id, assigned_to: 'sean' }), c = await activity(q, { name: 'C', assigned_to: 'sean' });
+    await expect(as('mia', 'activity.update', { ...a, id: a.$id, waits_for: b.$id })).rejects.toThrow(/each other/);
+    await expect(as('mia', 'activity.update', { ...a, id: a.$id, waits_for: a.$id })).rejects.toThrow(/each other/);
+    await expect(as('mia', 'activity.update', { ...a, id: a.$id, waits_for: c.$id })).rejects.toThrow(/same project/);
+    await as('mia', 'activity.delete', { id: a.$id });
+    expect((await s.get('activities', b.$id))!.waits_for).toBeNull();
+  });
+  it('shows key dates to everyone on the project', async () => {
+    const p = await project(); await as('mia', 'milestone.save', { project: p.$id, name: 'Launch', date: '2027-02-01' });
+    expect(s.visible('milestones', 'sean')).toHaveLength(0);
+    await activity(p, { assigned_to: 'sean' });
+    expect(s.visible('milestones', 'sean')).toHaveLength(1);
+    await expect(as('sean', 'milestone.save', { project: p.$id, name: 'x', date: '2027-02-01' })).rejects.toThrow();
+  });
+});
+
+describe('BAU deadlines', () => {
+  const days = new Map(HOLIDAYS.map(([d]) => [d, false]));
+  const monthly = (x = {}) => bauPeriods({ frequency: 'Monthly', ...x }, '2027-01-01', '2027-12-31', days);
+  it('finds the fifth working day of every month in 2027', () => {
+    expect(monthly().map((p) => p.deadline.slice(5))).toEqual(['01-11', '02-05', '03-05', '04-07', '05-07', '06-07', '07-07', '08-06', '09-07', '10-08', '11-05', '12-07']);
+    expect(bauPeriods({ frequency: 'Monthly' }, '2027-01-01', '2027-01-31', new Map([['2027-01-01', false]]))[0].deadline).toBe('2027-01-08');
+    expect(monthly({ deadline_working_day: 23 })[1].deadline).toBe('2027-02-26');
+  });
+  it('follows a special working day', () => {
+    expect(bauPeriods({ frequency: 'Monthly' }, '2027-01-01', '2027-01-31', new Map([...days, ['2027-01-09', true]]))[0].deadline).toBe('2027-01-09');
+  });
+  it('handles the other frequencies', () => {
+    expect(bauPeriods({ frequency: 'Weekly' }, '2027-04-12', '2027-04-18', days)).toEqual([{ period: '2027-W15', deadline: '2027-04-13' }]);
+    expect(bauPeriods({ frequency: 'Daily' }, '2027-01-06', '2027-01-11', days).map((p) => p.period)).toEqual(['2027-01-06', '2027-01-08', '2027-01-11']);
+    expect(bauPeriods({ frequency: 'Quarterly' }, '2027-01-01', '2027-12-31', days).map((p) => p.period)).toEqual(['2027-Q1', '2027-Q2', '2027-Q3', '2027-Q4']);
+    expect(bauPeriods({ frequency: 'Annually' }, '2026-06-01', '2027-12-31', days).map((p) => p.period)).toEqual(['2026', '2027']);
+    expect(bauPeriods({ frequency: 'Custom', custom_dates: '2027-03-01,2027-02-01' }, '2027-01-01', '2027-12-31', days).map((p) => p.deadline)).toEqual(['2027-02-01', '2027-03-01']);
+    expect(bauPeriods({ frequency: 'Weekly' }, '2026-12-28', '2027-01-04', days).map((p) => p.period)).toEqual(['2026-W53', '2027-W01']);
+    expect(['2027-01', '2027-W02', '2027-Q1', '2027', '2027-01-05'].map(periodLabel)).toEqual(['January 2027', 'Week 2, 2027', 'Q1 2027', '2027', '5 Jan 2027']);
+  });
+  it('compares the completion time in Cambodia with the deadline', () => {
+    const c = { status: 'Done', deadline: '2027-01-11' };
+    expect(bauTiming({ ...c, completed_at: '2027-01-11T16:59:00Z' })).toBe('On Time');
+    expect(bauTiming({ ...c, completed_at: '2027-01-11T17:01:00Z' })).toBe('Late');
+    expect(bauDelay({ ...c, completed_at: '2027-01-13T03:00:00Z' })).toBe(2);
+    expect(bauTiming({ status: 'In Progress', deadline: '2027-01-11' }, '2027-01-12')).toBe('Overdue');
+  });
+});
+
+describe('BAU records', () => {
+  const task = (x = {}) => as('mia', 'bau.save', { name: 'Model monitoring', frequency: 'Monthly', assigned_to: 'sean', start_date: addDays(today(), -100), ...x });
+  const cycles = async () => (await s.find('bau_cycles')).sort((a, b) => a.period.localeCompare(b.period));
+  it('keeps a separate record for each period and never repeats one', async () => {
+    const t = await task(); const before = await cycles();
+    expect(t.bau_id).toBe('BAU-01');
+    expect(before.length).toBeGreaterThanOrEqual(4);
+    const done = await as('sean', 'bau.update', { id: before[0].$id, status: 'Done' });
+    expect(done).toMatchObject({ progress: 100, status: 'Done' });
+    expect(done.delay_days).toBeGreaterThan(0);
+    expect((await cycles()).slice(1).every((c) => c.status === 'Not Started')).toBe(true);
+    expect(await as('sean', 'bau.sync')).toEqual({ created: 0 });
+    expect(await cycles()).toHaveLength(before.length);
+  });
+  it('moves open deadlines when the calendar changes, and leaves finished ones', async () => {
+    await task(); const all = await cycles(); const last = all.at(-1)!;
+    await as('sean', 'bau.update', { id: all[0].$id, status: 'Done' });
+    await as('boss', 'calendar.save', { date: last.deadline, working_status: 'OFF', holiday_name: 'Test' });
+    const now = await cycles();
+    expect(now.at(-1)!.deadline > last.deadline).toBe(true);
+    expect(now[0].deadline).toBe(all[0].deadline);
+    await as('boss', 'calendar.save', { date: last.deadline, working_status: 'WD' });
+    expect(await s.find('working_calendar')).toHaveLength(0);
+    expect((await cycles()).at(-1)!.deadline).toBe(last.deadline);
+    await expect(as('mia', 'calendar.save', { date: '2027-01-01', working_status: 'OFF' })).rejects.toThrow(/role/);
+  });
+  it('replaces unstarted records when the frequency changes, and stops when paused', async () => {
+    const t = await task(); const [first] = await cycles();
+    await as('sean', 'bau.update', { id: first.$id, status: 'Done' });
+    await as('mia', 'bau.save', { ...t, id: t.$id, frequency: 'Quarterly' });
+    const now = await cycles();
+    expect(now.filter((c) => /^\d{4}-\d{2}$/.test(c.period)).map((c) => c.$id)).toEqual([first.$id]);
+    expect(now.some((c) => c.period.includes('Q'))).toBe(true);
+  });
+  it('belongs to one group', async () => {
+    const t = await task(); const [c] = await cycles();
+    expect(s.visible('bau_cycles', 'lia')).toHaveLength(0);
+    expect(s.visible('bau_cycles', 'mia').length).toBeGreaterThan(0);
+    await expect(as('lia', 'bau.update', { id: c.$id, status: 'Done' })).rejects.toThrow(/assigned to you/);
+    await expect(as('lia', 'bau.save', { ...t, id: t.$id })).rejects.toThrow(/another group/);
+    await expect(as('sean', 'bau.save', { name: 'x', frequency: 'Daily' })).rejects.toThrow(/role/);
+    await as('mia', 'bau.delete', { id: t.$id });
+    expect(await cycles()).toHaveLength(0);
+  });
+});
+
+describe('self-learning', () => {
+  it('lets members keep their own courses, seen by their lead', async () => {
+    const c = await as('sean', 'course.save', { course: 'Coursera', title: 'ML', completed_date: '2026-01-10', link: 'https://example.com/c', member: 'tola' });
+    expect(c.member).toBe('sean');
+    expect(s.visible('courses', 'mia')).toHaveLength(1);
+    for (const u of ['lia', 'dara']) expect(s.visible('courses', u)).toHaveLength(0);
+    await expect(as('dara', 'course.save', { ...c, id: c.$id })).rejects.toThrow(/own courses/);
+    await expect(as('lia', 'course.delete', { id: c.$id })).rejects.toThrow(/own courses/);
+    await expect(as('sean', 'course.save', { ...c, id: c.$id, link: 'javascript:alert(1)' })).rejects.toThrow(/https/);
+    await expect(as('sean', 'course.save', { ...c, id: c.$id, completed_date: addDays(today(), 5) })).rejects.toThrow(/future/);
+    await as('mia', 'course.save', { ...c, id: c.$id, title: 'ML 2' });
+    expect(await s.find('courses')).toHaveLength(1);
   });
 });
 
