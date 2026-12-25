@@ -1,9 +1,18 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { isOverdue } from '../../functions/api/src/rules';
+import { isOverdue, progressOf } from '../../functions/api/src/rules';
 import { account, call, listAll, message } from './api';
 import type { Activity, ActivityView, Lookup, Profile, Project, ProjectView } from './types';
 
 // ---------- who is signed in ----------
+/** Sign in with these details. If this browser is still signed in, for example from another tab, that session is replaced. */
+async function startSession(email: string, password: string) {
+  try { await account.createEmailPasswordSession({ email, password }); } catch (e) {
+    if ((e as { type?: string }).type !== 'user_session_already_exists') throw e;
+    await account.deleteSession({ sessionId: 'current' });
+    await account.createEmailPasswordSession({ email, password });
+  }
+}
+
 interface Auth {
   profile: Profile | null; ready: boolean; error: string;
   signIn(email: string, password: string): Promise<void>;
@@ -38,10 +47,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Auth>(() => ({
     profile, ready, error, reload,
-    async signIn(email, password) { await account.createEmailPasswordSession({ email, password }); await reload(); },
+    async signIn(email, password) { await startSession(email, password); await reload(); },
     async register(name, email, password) {
       await account.create({ userId: crypto.randomUUID().replaceAll('-', ''), email, password, name });
-      await account.createEmailPasswordSession({ email, password });
+      await startSession(email, password);
       await reload();
     },
     async signOut() { try { await account.deleteSession({ sessionId: 'current' }); } finally { setProfile(null); } },
@@ -80,7 +89,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const types = names(raw.types), holders = names(raw.stakeholders), people = names(raw.people);
     const label = (map: Map<string, string>, id: string | null) => (id ? map.get(id) ?? 'Unknown' : '');
     const projects = raw.projects.map((p) => ({
-      ...p, typeName: label(types, p.type), stakeholderName: label(holders, p.stakeholder), ownerName: label(people, p.owner),
+      ...p, progress: p.activity_count ? p.progress : progressOf(p.status, []), typeName: label(types, p.type), stakeholderName: label(holders, p.stakeholder), ownerName: label(people, p.owner),
     }));
     const lookup = new Map(projects.map((p) => [p.$id, p]));
     const activities = raw.activities.map((a) => {

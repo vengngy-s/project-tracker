@@ -47,7 +47,7 @@ Copy `.env.example` to `.env`, fill it in, then run `npm install` and `npm run d
 ## Rules worth knowing
 - Project_ID is text (`01`, `02`, ...) and keeps counting up across years.
 - Not Started is 0%, In Progress is 1 to 99%, Done is 100%. Pending, On Hold and Cancelled keep their progress.
-- Project progress is the average of its activities, without cancelled ones. Project status is set by hand.
+- Project progress is the average of its activities, without cancelled ones. With no activities yet, a Done project shows 100% and any other shows 0%. Project status is set by hand.
 - Activities without a due date are left out of on-time, late and overdue figures.
 - A duplicate is the same Project_ID, activity name and start date.
 - Duration counts calendar days, including the first and last day.

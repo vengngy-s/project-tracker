@@ -24,7 +24,7 @@ const body = async (req: IncomingMessage) => {
   for await (const c of req) s += c;
   return s ? JSON.parse(s) : {};
 };
-class Http extends Error { constructor(public code: number, message: string) { super(message); } }
+class Http extends Error { constructor(public code: number, message: string, public type = 'demo') { super(message); } }
 
 createServer(async (req, res) => {
   const url = new URL(req.url!, 'http://localhost');
@@ -54,6 +54,7 @@ createServer(async (req, res) => {
     }
     if (route === 'POST /account/sessions/email') {
       const b = await body(req);
+      if (user) throw new Http(401, 'Creation of a session is prohibited when a session is active.', 'user_session_already_exists');
       const u = [...store.users.values()].find((x) => x.email === b.email && x.password === b.password);
       if (!u) throw new Http(401, 'Invalid credentials. Please check the email and password.');
       if (u.blocked) throw new Http(401, 'The current user has been blocked.');
@@ -69,7 +70,7 @@ createServer(async (req, res) => {
       if (b.oldPassword !== user!.password) throw new Http(401, 'Invalid credentials.');
       user!.password = b.password; return send(200, account());
     }
-    if (route === 'DELETE /account/sessions/current') { sessions.delete(sid); return send(204, {}); }
+    if (route === 'DELETE /account/sessions/current') { sessions.delete(sid); res.writeHead(204); return res.end(); }
     if (route === 'POST /account/recovery') return send(201, {});
     const list = /^GET \/tablesdb\/[^/]+\/tables\/([^/]+)\/rows$/.exec(route);
     if (list) {
@@ -95,6 +96,6 @@ createServer(async (req, res) => {
     }
     throw new Http(404, `The demo server has no route for ${route}`);
   } catch (e) {
-    send(e instanceof Http ? e.code : 500, { message: (e as Error).message, code: e instanceof Http ? e.code : 500, type: 'demo' });
+    send(e instanceof Http ? e.code : 500, { message: (e as Error).message, code: e instanceof Http ? e.code : 500, type: e instanceof Http ? e.type : 'demo' });
   }
 }).listen(PORT, '127.0.0.1', () => console.log(`Demo backend on http://localhost:${PORT}. Sign in with admin@example.com / demo-password`));

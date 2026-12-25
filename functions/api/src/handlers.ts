@@ -1,5 +1,5 @@
 import {
-  duplicateKey, idNumber, isDate, isPriority, isRole, isStatus, pad, projectProgress, sameText, syncProgress, today,
+  duplicateKey, idNumber, isDate, isPriority, isRole, isStatus, pad, progressOf, sameText, syncProgress, today,
   type Role, type Status,
 } from './rules.js';
 import { ConflictError, type Data, type Row, type Store } from './store.js';
@@ -84,7 +84,7 @@ async function refreshProject(store: Store, projectRef: string) {
   const activities = await store.find('activities', { project: projectRef });
   const readers = [project.owner, ...activities.map((a) => a.assigned_to)].filter(Boolean) as string[];
   await store.update('projects', projectRef,
-    { progress: projectProgress(activities as any), activity_count: activities.length }, readers);
+    { progress: progressOf(project.status, activities as any), activity_count: activities.length }, readers);
 }
 
 /** Create a row with the next number. If someone else took that number first, try the next one. */
@@ -190,7 +190,7 @@ const actions: Record<string, Handler> = {
     need(actor, 'admin', 'manager');
     const data = await projectData(p, store);
     return createNumbered(store, 'projects', 'project_id', (n) => pad(n, 2),
-      { ...data, progress: 0, activity_count: 0 }, data.owner ? [String(data.owner)] : []);
+      { ...data, progress: progressOf(String(data.status), []), activity_count: 0 }, data.owner ? [String(data.owner)] : []);
   },
 
   async 'project.update'(p, actor, store) {

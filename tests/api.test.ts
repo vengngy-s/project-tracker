@@ -71,6 +71,13 @@ describe('projects and activities', () => {
     expect((await project({ year: 2025 })).project_id).toBe('01');
     expect((await project({ year: 2026 })).project_id).toBe('02');
   });
+  it('shows a Done project without activities as 100%', async () => {
+    const p = await project({ status: 'Done' });
+    expect(p.progress).toBe(100);
+    expect((await as('mia', 'project.update', { ...p, id: p.$id, status: 'In Progress' })).progress).toBe(0);
+    await activity(p, { status: 'In Progress', progress: 40 });
+    expect((await s.get('projects', p.$id))!.progress).toBe(40);
+  });
   it('shows members only their own work', async () => {
     const p = await project(); await project();
     await activity(p, { assigned_to: 'sean' }); await activity(p, { name: 'B', assigned_to: 'dara' });
