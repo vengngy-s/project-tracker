@@ -9,7 +9,14 @@ export function applyTheme(theme: Theme) {
 }
 export function setTheme(theme: Theme) {
   try { localStorage.setItem('theme', theme); } catch { /* private window: the choice lasts until reload */ }
+  current = theme;
   applyTheme(theme);
+  listeners.forEach((f) => f());
 }
-applyTheme(getTheme());
-dark.addEventListener('change', () => applyTheme(getTheme()));
+/** The chosen theme. Every control that shows it stays in step. */
+let current: Theme = getTheme();
+const listeners = new Set<() => void>();
+export const watchTheme = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
+export const currentTheme = () => current;
+applyTheme(current);
+dark.addEventListener('change', () => applyTheme(current));

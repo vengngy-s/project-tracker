@@ -5,7 +5,7 @@ import { STATUSES } from '../../functions/api/src/rules';
 import { FilterBar, toOptions, useFilters, yearsOf } from '../components/Filters';
 import { Timeline } from '../components/Timeline';
 import { Card, Empty, Figures, PageHeader } from '../components/ui';
-import { useData, useMe } from '../lib/data';
+import { useCan, useData, useMe, usePersonOptions } from '../lib/data';
 import { STATUS_VAR, plural } from '../lib/format';
 import { applyFilters, byStatus, completedByMonth, kpis, projectsByYear, punctuality, tally, type Point } from '../lib/stats';
 
@@ -17,7 +17,9 @@ const short = (s: string) => (s.length > 22 ? s.slice(0, 21) + '…' : s);
 
 export default function Dashboard() {
   const me = useMe();
-  const { projects, activities, types, stakeholders, people, milestones } = useData();
+  const { projects, activities, types, stakeholders, milestones } = useData();
+  const can = useCan();
+  const persons = usePersonOptions();
   const filters = useFilters(KEYS);
   const f = filters.values;
   const { projs, acts } = useMemo(() => applyFilters(projects, activities, f), [projects, activities, JSON.stringify(f)]);
@@ -28,9 +30,9 @@ export default function Dashboard() {
   const go = useNavigate();
 
   if (!projects.length) return (
-    <><PageHeader title="Dashboard" /><Card><Empty title="No projects yet">{me.isStaff
+    <><PageHeader title="Dashboard" /><Card><Empty title="No projects yet">{can.add
       ? <><Link className="text-primary hover:underline" to="/import">Import your Excel file</Link> or <Link className="text-primary hover:underline" to="/projects">create a project</Link>.</>
-      : 'Projects appear here once work is assigned to you.'}</Empty></Card></>
+      : 'An administrator needs to choose a lead for you. After that, you can see your group’s projects and add your own.'}</Empty></Card></>
   );
   const cards: [string, string | number, string?][] = [
     ['Total projects', k.projects], ['Total activities', k.activities], ['Completed', k.done], ['In progress', k.inProgress],
@@ -38,12 +40,12 @@ export default function Dashboard() {
   ];
   return (
     <>
-      <PageHeader title="Dashboard" sub={me.isAdmin ? undefined : me.isStaff ? 'Your work and your members’ work' : 'Work assigned to you'} />
+      <PageHeader title="Dashboard" sub={me.isAdmin ? undefined : 'Your group’s work'} />
       <FilterBar state={filters} filters={[
         { key: 'year', label: 'All years', options: yearsOf([...projects, ...activities]) }, { key: 'type', label: 'All types', options: toOptions(types) },
         { key: 'project', label: 'All projects', options: projects.map((p) => ({ value: p.$id, label: `${p.project_id} · ${p.name}` })) },
         { key: 'stakeholder', label: 'All stakeholders', options: toOptions(stakeholders) },
-        ...(me.isStaff ? [{ key: 'assigned' as const, label: 'Everyone', options: toOptions(people) }] : []), { key: 'status', label: 'All statuses', options: STATUSES },
+        { key: 'assigned', label: 'Everyone', options: persons }, { key: 'status', label: 'All statuses', options: STATUSES },
       ]} />
       <Figures items={cards} />
       <Timeline projects={projs} activities={acts} milestones={milestones} />

@@ -26,7 +26,7 @@ const columns: Col<ProjectView>[] = [
 ];
 
 export function Projects() {
-  const me = useMe();
+  const can = useCan();
   const { projects, types, stakeholders } = useData();
   const { toast } = useFeedback();
   const go = useNavigate();
@@ -41,7 +41,7 @@ export function Projects() {
       <PageHeader title="Projects">
         <Button variant="outline" disabled={!rows.length} onClick={() => save('xlsx')}><Download className="size-4" />Excel</Button>
         <Button variant="outline" disabled={!rows.length} onClick={() => save('csv')}><Download className="size-4" />CSV</Button>
-        {me.isStaff && <Button onClick={() => setAdding(true)}><Plus className="size-4" />New project</Button>}
+        {can.add && <Button onClick={() => setAdding(true)}><Plus className="size-4" />New project</Button>}
       </PageHeader>
       <FilterBar state={filters} filters={[{ key: 'q', label: 'Search projects', type: 'search' }, { key: 'year', label: 'All years', options: yearsOf(projects) }, { key: 'type', label: 'All types', options: toOptions(types) },
         { key: 'status', label: 'All statuses', options: STATUSES }, { key: 'stakeholder', label: 'All stakeholders', options: toOptions(stakeholders) }, { key: 'priority', label: 'All priorities', options: PRIORITIES }]} />
@@ -74,7 +74,7 @@ export function ProjectDetail() {
       <PageHeader title={p.name} sub={<Link className="hover:underline" to="/projects">Projects / {p.project_id}</Link>}>
         {me.isAdmin && <Button variant="danger" onClick={remove}><Trash2 className="size-4" />Delete</Button>}
         {can.manageProject(p) && <Button variant="outline" onClick={() => setDialog('edit')}><Pencil className="size-4" />Edit</Button>}
-        {me.isStaff && <Button onClick={() => setDialog('add')}><Plus className="size-4" />Add activity</Button>}
+        {can.add && <Button onClick={() => setDialog('add')}><Plus className="size-4" />Add activity</Button>}
       </PageHeader>
       <Card className="mb-5 p-5">
         <div className="flex flex-wrap items-center gap-4"><StatusBadge status={p.status} /><Progress value={p.progress} className="w-full max-w-sm" /></div>
@@ -83,8 +83,8 @@ export function ProjectDetail() {
         {p.remark && <p className="mt-4 border-t pt-4 whitespace-pre-line"><span className="text-muted-fg">Remark: </span>{p.remark}</p>}
       </Card>
       <KeyDates project={p} editable={can.manageProject(p)} />
-      <h2 className="mb-3 text-lg font-semibold">{me.isAdmin ? 'Activities' : me.isStaff ? "Your group's activities" : 'Your activities'}</h2>
-      {p.activity_count > mine.length && <p className="mb-3 text-muted-fg">{plural(p.activity_count - mine.length, 'more activity belongs', 'more activities belong')} to other people. The progress above includes {p.activity_count - mine.length === 1 ? 'it' : 'them'}.</p>}
+      <h2 className="mb-3 text-lg font-semibold">Activities</h2>
+      {p.activity_count > mine.length && <p className="mb-3 text-muted-fg">{plural(p.activity_count - mine.length, 'more activity belongs', 'more activities belong')} to another group. The progress above includes {p.activity_count - mine.length === 1 ? 'it' : 'them'}.</p>}
       <ActivityTable rows={mine} inProject empty={<Empty title="No activities yet" />} />
       {dialog === 'edit' && <ProjectForm project={p} onClose={() => setDialog(null)} />}
       {dialog === 'add' && <ActivityDialog projectRef={p.$id} onClose={() => setDialog(null)} />}

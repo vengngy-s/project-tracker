@@ -66,16 +66,10 @@ async function database() {
     await addMissing(t);
   }
 
-  // When a table becomes stricter, say who may read each existing record first, so nobody loses sight of their own work.
-  const stricter = [];
-  for (const t of TABLES) {
-    const now = await db.getTable({ databaseId, tableId: t.id });
-    if (now.$permissions.some((p) => !t.permissions.includes(p))) stricter.push(t.name);
-  }
-  if (stricter.length) {
-    console.log(`  updating who can see: ${stricter.join(', ')}`);
-    await syncAccess(new AppwriteStore(client, databaseId));
-  }
+  // Correct who may read each record before the table rules change, so nobody loses sight of their own work.
+  // Records that are already right are not touched.
+  await syncAccess(new AppwriteStore(client, databaseId));
+  console.log('  checked  who can see each record');
   for (const t of TABLES) await db.updateTable({ databaseId, tableId: t.id, name: t.name, permissions: t.permissions, rowSecurity: t.rowSecurity });
 }
 

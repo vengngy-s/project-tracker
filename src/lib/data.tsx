@@ -82,8 +82,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
     try {
       const [projects, activities, people, types, stakeholders, milestones, tasks, cycles, calendar, courses] = await Promise.all([
         listAll<Project>('projects'), listAll<Activity>('activities'), listAll<Profile>('profiles'), listAll<Lookup>('project_types'),
-        // Members may not read the stakeholder list. They get the names they need below.
-        listAll<Lookup>('stakeholders').catch(() => []), listAll<Milestone>('milestones'), listAll<BauTask>('bau_templates'), listAll<BauCycle>('bau_cycles'),
+        // Members cannot open the stakeholder table, so the server decides who gets the list.
+        call<Lookup[]>('stakeholders'), listAll<Milestone>('milestones'), listAll<BauTask>('bau_templates'), listAll<BauCycle>('bau_cycles'),
         listAll<CalendarDay>('working_calendar'), listAll<Course>('courses'),
       ]);
       const known = new Set([...people, ...stakeholders].map((x) => x.$id));
@@ -125,14 +125,29 @@ export function DataProvider({ children }: { children: ReactNode }) {
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }
 
-/** What the signed-in person may manage. The server checks the same rules again. */
+/** What the signed-in person may change. The server checks the same rules again. */
 export function useCan() {
   const me = useMe();
   const { people } = useData();
-  // A lead can open only their own profile and their members', so this list is exactly their group.
-  const mine = (id: string | null) => !!id && people.some((p) => p.$id === id);
+  // Leads can open only their own profile and their members', and members only their own, so this list is exactly whose work they manage.
+  const mine = (id: string | null) => me.isAdmin || (!!id && people.some((p) => p.$id === id));
+  const add = me.isStaff || !!me.lead;
+  const manage = (person: string | null, creator: string | null) => add && mine(person ?? creator);
   return {
-    manageProject: (p: Project) => me.isAdmin || (me.isStaff && (p.owner ? mine(p.owner) : p.created_by === me.$id)),
-    manageBau: (t: BauTask) => me.isAdmin || (me.isStaff && (t.assigned_to ? mine(t.assigned_to) : t.created_by === me.$id)),
+    add,
+    manageProject: (p: Project) => manage(p.owner, p.created_by),
+    manageActivity: (a: Activity) => manage(a.assigned_to, a.created_by) || (me.isStaff && !a.assigned_to),
+    manageBau: (t: BauTask) => manage(t.assigned_to, t.created_by),
+    remove: (r: { created_by: string | null }) => me.isStaff || r.created_by === me.$id,
   };
+}
+
+/** Everyone whose work is on screen, for the person filter. Members see their teammates here by name only. */
+export function usePersonOptions() {
+  const { people, activities, projects, bau } = useData();
+  const all = new Map(people.map((p) => [p.$id, p.name]));
+  for (const a of activities) if (a.assigned_to) all.set(a.assigned_to, a.assignedName);
+  for (const p of projects) if (p.owner) all.set(p.owner, p.ownerName);
+  for (const b of bau) if (b.assigned_to) all.set(b.assigned_to, b.assignedName);
+  return [...all].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
 }

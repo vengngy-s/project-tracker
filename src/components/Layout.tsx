@@ -1,14 +1,16 @@
 import { clsx } from 'clsx';
-import { CalendarDays, ChartNoAxesColumn, FolderKanban, GraduationCap, LayoutDashboard, ListChecks, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Repeat, Search, Settings, Upload, Users, X } from 'lucide-react';
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { CalendarDays, FileChartColumn, Monitor, Moon, Sun, ChartNoAxesColumn, FolderKanban, GraduationCap, LayoutDashboard, ListChecks, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Repeat, Search, Settings, Upload, Users, X } from 'lucide-react';
+import { Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { isDemo } from '../lib/api';
-import { useAuth, useData, useMe } from '../lib/data';
+import { useAuth, useCan, useData, useMe } from '../lib/data';
 import { ROLE_NAME } from '../lib/format';
+import { currentTheme, setTheme, watchTheme } from '../theme';
 import { Alert, Button, Input, Loading } from './ui';
 
 export function Layout() {
   const me = useMe();
+  const can = useCan();
   const { signOut } = useAuth();
   const { loading, error, refresh } = useData();
   const [open, setOpen] = useState(false);
@@ -19,17 +21,17 @@ export function Layout() {
   const links = [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard, show: true }, { to: '/projects', label: 'Projects', icon: FolderKanban, show: true },
     { to: '/activities', label: 'Activities', icon: ListChecks, show: true }, { to: '/bau', label: 'BAU', icon: Repeat, show: true },
-    { to: '/calendar', label: 'Calendar', icon: CalendarDays, show: true }, { to: '/learning', label: 'Self-Learning', icon: GraduationCap, show: true },
-    { to: `/team/${me.$id}`, label: 'My progress', icon: ChartNoAxesColumn, show: !me.isStaff }, { to: '/import', label: 'Excel import', icon: Upload, show: me.isStaff },
+    { to: '/calendar', label: 'Calendar', icon: CalendarDays, show: true }, { to: '/learning', label: 'Self-Learning', icon: GraduationCap, show: true }, { to: '/reports', label: 'Reports', icon: FileChartColumn, show: true },
+    { to: `/team/${me.$id}`, label: 'My progress', icon: ChartNoAxesColumn, show: !me.isStaff }, { to: '/import', label: 'Excel import', icon: Upload, show: can.add },
     { to: '/team', label: 'Team members', icon: Users, show: me.isStaff }, { to: '/settings', label: 'Settings', icon: Settings, show: true },
   ].filter((l) => l.show);
 
   return (
     <div className="min-h-dvh lg:flex">
       {open && <div className="fixed inset-0 z-20 bg-black/40 lg:hidden" onClick={() => setOpen(false)} />}
-      <aside className={clsx('fixed inset-y-0 left-0 z-30 flex w-60 flex-col border-r bg-card transition-all lg:sticky lg:top-0 lg:visible lg:h-dvh lg:translate-x-0', slim && 'lg:w-16', !open && 'invisible -translate-x-full')}>
-        <div className="flex h-14 items-center gap-2.5 border-b px-4">
-          <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="size-7" /><span className={clsx('font-semibold whitespace-nowrap', slim && 'lg:hidden')}>Project Tracker</span>
+      <aside className={clsx('fixed inset-y-0 left-0 z-30 flex w-60 flex-col border-r bg-card transition-[width,translate,visibility] lg:sticky lg:top-0 lg:visible lg:h-dvh lg:translate-x-0', slim && 'lg:w-16', !open && 'invisible -translate-x-full')}>
+        <div className="flex h-14 items-center gap-2.5 border-b px-3.5">
+          <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="h-7 w-auto" /><span className={clsx('font-semibold whitespace-nowrap', slim && 'lg:hidden')}>Project Tracker</span>
         </div>
         <nav className="grid gap-1 overflow-y-auto p-2.5" aria-label="Main">
           {links.map(({ to, label, icon: Icon }) => (
@@ -41,6 +43,7 @@ export function Layout() {
         </nav>
         <div className="mt-auto border-t p-2.5">
           <div className={clsx('px-3 py-2', slim && 'lg:hidden')}><p className="truncate font-medium">{me.name}</p><p className="text-xs text-muted-fg">{ROLE_NAME[me.role]}</p></div>
+          <ThemeSwitch slim={slim} />
           <button onClick={() => signOut()} title="Sign out" className="flex h-9 w-full items-center gap-3 rounded-lg px-3 text-muted-fg hover:bg-muted hover:text-fg"><LogOut className="size-4.5 shrink-0" /><span className={clsx(slim && 'lg:hidden')}>Sign out</span></button>
         </div>
       </aside>
@@ -57,6 +60,24 @@ export function Layout() {
         </main>
       </div>
     </div>
+  );
+}
+
+const THEMES = [{ value: 'light', label: 'Light', icon: Sun }, { value: 'dark', label: 'Dark', icon: Moon }, { value: 'system', label: 'System', icon: Monitor }] as const;
+/** Light, dark or the same as the device. A collapsed sidebar shows one button that steps through them. */
+function ThemeSwitch({ slim }: { slim: boolean }) {
+  const theme = useSyncExternalStore(watchTheme, currentTheme);
+  const i = THEMES.findIndex((t) => t.value === theme), now = THEMES[i], next = THEMES[(i + 1) % THEMES.length];
+  return (
+    <>
+      <div role="group" aria-label="Theme" className={clsx('mx-1 mb-2 grid grid-cols-3 gap-0.5 rounded-lg bg-muted p-0.5', slim && 'lg:hidden')}>
+        {THEMES.map(({ value, label, icon: Icon }) => (
+          <button key={value} aria-pressed={value === theme} onClick={() => setTheme(value)} className={clsx('flex h-8 items-center justify-center gap-1 rounded-md text-xs font-medium', value === theme ? 'bg-card text-fg shadow-sm' : 'text-muted-fg hover:text-fg')}>
+            <Icon className="size-3.5" />{label}</button>
+        ))}
+      </div>
+      {slim && <button className="mb-1 hidden h-9 w-full items-center rounded-lg px-3 text-muted-fg hover:bg-muted hover:text-fg lg:flex" title={`Theme: ${now.label}. Switch to ${next.label}`} aria-label={`Theme: ${now.label}. Switch to ${next.label}`} onClick={() => setTheme(next.value)}><now.icon className="size-4.5" /></button>}
+    </>
   );
 }
 

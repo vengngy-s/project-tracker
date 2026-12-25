@@ -8,7 +8,7 @@ export function Frame({ title, sub, children }: { title: string; sub?: ReactNode
   return (
     <main className="grid min-h-dvh place-items-center p-4">
       <div className="w-full max-w-sm">
-        <div className="mb-6 flex items-center gap-2.5"><img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="size-8" /><span className="font-semibold">Project Tracker</span></div>
+        <div className="mb-6 flex items-center gap-2.5"><img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="h-10 w-auto" /><span className="font-semibold">Project Tracker</span></div>
         <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
         {sub && <div className="mt-1 text-muted-fg">{sub}</div>}
         <div className="mt-6">{children}</div>
@@ -48,7 +48,7 @@ export function Register() {
   const [f, setF] = useState({ name: '', email: '', password: '' });
   const { busy, error, submit } = useSubmit(() => register(f.name.trim(), f.email, f.password));
   return (
-    <Frame title="Create an account" sub="You will see projects here once work is assigned to you.">
+    <Frame title="Create an account" sub="After an administrator chooses your lead, you can see your group’s projects and add your own.">
       <form onSubmit={submit} className="grid gap-4">
         <Field label="Full name">{(id) => <Input id={id} required maxLength={120} autoComplete="name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />}</Field>
         <Field label="Email">{(id) => <Input id={id} type="email" required autoComplete="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />}</Field>

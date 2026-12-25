@@ -7,7 +7,7 @@ import { FilterBar, toOptions, useFilters, yearsOf } from '../components/Filters
 import { ActivityDialog } from '../components/Forms';
 import { Button, Empty, PageHeader, Progress, StatusBadge, Tag, useFeedback } from '../components/ui';
 import { message } from '../lib/api';
-import { useData, useMe } from '../lib/data';
+import { useCan, useData, usePersonOptions } from '../lib/data';
 import { ACTIVITY_COLUMNS, exportRows } from '../lib/export';
 import { showDate } from '../lib/format';
 import type { ActivityView } from '../lib/types';
@@ -46,8 +46,9 @@ export function ActivityTable({ rows, empty, inProject }: { rows: ActivityView[]
 }
 
 export default function Activities() {
-  const me = useMe();
-  const { activities, projects, types, stakeholders, people } = useData();
+  const can = useCan();
+  const persons = usePersonOptions();
+  const { activities, projects, types, stakeholders } = useData();
   const { toast } = useFeedback();
   const [adding, setAdding] = useState(false);
   const filters = useFilters(['q', 'year', 'type', 'status', 'priority', 'stakeholder', 'assigned', 'from', 'to'] as const);
@@ -62,12 +63,12 @@ export default function Activities() {
       <PageHeader title="Activities">
         <Button variant="outline" disabled={!rows.length} onClick={() => save('xlsx')}><Download className="size-4" />Excel</Button>
         <Button variant="outline" disabled={!rows.length} onClick={() => save('csv')}><Download className="size-4" />CSV</Button>
-        {me.isStaff && <Button disabled={!projects.length} onClick={() => setAdding(true)}><Plus className="size-4" />New activity</Button>}
+        {can.add && <Button disabled={!projects.length} onClick={() => setAdding(true)}><Plus className="size-4" />New activity</Button>}
       </PageHeader>
       <FilterBar state={filters} filters={[{ key: 'q', label: 'Search activities', type: 'search' }, { key: 'year', label: 'All years', options: yearsOf(activities) }, { key: 'type', label: 'All types', options: toOptions(types) },
         { key: 'status', label: 'All statuses', options: statusOptions }, { key: 'priority', label: 'All priorities', options: PRIORITIES }, { key: 'stakeholder', label: 'All stakeholders', options: toOptions(stakeholders) },
-        ...(me.isStaff ? [{ key: 'assigned' as const, label: 'Everyone', options: toOptions(people) }] : []), { key: 'from', label: 'Started from', type: 'date' }, { key: 'to', label: 'to', type: 'date' }]} />
-      <ActivityTable rows={rows} empty={<Empty title={activities.length ? 'No activities match these filters' : 'No activities yet'}>{!activities.length && me.isStaff && 'Create a project first, then add its activities.'}</Empty>} />
+        { key: 'assigned', label: 'Everyone', options: persons }, { key: 'from', label: 'Started from', type: 'date' }, { key: 'to', label: 'to', type: 'date' }]} />
+      <ActivityTable rows={rows} empty={<Empty title={activities.length ? 'No activities match these filters' : 'No activities yet'}>{!activities.length && can.add && 'Create a project first, then add its activities.'}</Empty>} />
       {adding && <ActivityDialog onClose={() => setAdding(false)} />}
     </>
   );

@@ -2,7 +2,7 @@
 
 Tracks all of a team's projects and their activities, with roles, a dashboard, and Excel import and export. Recurring BAU work gets one page of its own and is kept separate from project figures.
 
-**What it does:** projects and activities, a dashboard with a timeline, BAU tasks with automatic deadlines, a working calendar with Cambodia's 2027 holidays, self-learning records, a progress page for each person, groups with leads, and Excel/CSV import and export.
+**What it does:** projects and activities, a dashboard with a timeline, BAU tasks with automatic deadlines, a working calendar with Cambodia's 2027 holidays, self-learning records, a progress page for each person, groups with leads, reports in Word, PDF, Excel and CSV, and Excel/CSV import and export.
 
 ## Try it first, without any account
 
@@ -28,7 +28,7 @@ Every push to `main` starts `.github/workflows/deploy.yml`. It runs the tests, t
 After the first successful run, delete the `ADMIN_PASSWORD` and `ADMIN_EMAIL` secrets. They are only used to create the first administrator. If the API key expires, make a new one and replace the secret.
 
 ### Add your team
-Sign-up is open: anyone with the link can create an account. A new account is a Member and sees nothing until work is assigned to it. Then, under **Team members**, an administrator:
+Sign-up is open: anyone with the link can create an account. A new account is a Member, and it cannot see or add projects until it has a lead. Then, under **Team members**, an administrator:
 1. gives each lead the **Lead** role
 2. chooses a **Lead** for every member
 
@@ -41,13 +41,16 @@ Copy `.env.example` to `.env`, fill it in, then run `npm install` and `npm run d
 
 | | Administrator | Lead | Member |
 |---|---|---|---|
-| See | Everyone | Themselves and their own members | Their own work |
-| Projects, activities, BAU tasks, import | All | Their group's | No |
-| Update status, progress and remark | All | Their group's | Their own |
-| Self-learning records | All | Their group's | Their own |
+| See projects and activities | Everyone's | Their group's | Their group's |
+| See BAU tasks and courses | Everyone's | Their group's | Their own |
+| Create and edit projects, activities and BAU tasks, import | All | Their group's | Their own |
+| Assign work to someone else | Anyone | Their members | No |
+| Delete activities and BAU tasks | All | Their group's | Their own, if they created them |
 | Delete projects, change the calendar, roles, leads and project types | Yes | No | No |
 
-- A project shared by two groups is visible to both. Each lead sees only their own members' activities, but the project's progress covers everyone's.
+- A group is a lead and the members who report to that lead.
+- A project shared by two groups is visible to both. Each group sees only its own activities, but the project's progress covers everyone's.
+- An activity's history shows who changed its name, dates or person, and from what to what.
 - In the code and database, the Lead role is called `manager`.
 
 ## Rules worth knowing
@@ -57,6 +60,7 @@ Copy `.env.example` to `.env`, fill it in, then run `npm install` and `npm run d
 - Activities without a due date are left out of on-time, late and overdue figures.
 - A duplicate is the same Project_ID, activity name and start date.
 - Duration counts calendar days, including the first and last day.
+- **Reports:** a month shows work finished in that month. Unfinished work is placed by its due date. BAU records count once they are done or due.
 - "Today" is the date in Cambodia.
 - **BAU deadlines** use the working calendar: Monday to Friday, without holidays, plus any day an administrator changes. Monthly, quarterly and yearly tasks are due on the 5th working day unless the task says otherwise. Weekly tasks are due on the last working day of the week.
 - Each BAU period has its own record. Records are made automatically, checked every hour, for the current period and the next one. Finished records never change, even if the calendar does.
@@ -74,6 +78,7 @@ Appwrite's free plan pauses a project after a week without activity and does not
 | `functions/api/` | The server function. Every change passes through it, and it checks the role and the values |
 | `functions/api/src/rules.ts` | Shared rules for progress, delays, working days and BAU deadlines |
 | `functions/api/src/access.ts` | Who may see and manage which records |
+| `src/lib/reports.ts` | Works out every report. The screen and all four file types use it |
 | `functions/api/src/bau.ts` | Makes and updates BAU records |
 | `scripts/schema.ts` | All tables, columns, indexes and read permissions |
 | `scripts/setup.ts` | Sets up Appwrite and publishes the function and website |

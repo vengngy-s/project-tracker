@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useState, useSyncExternalStore, type FormEvent } from 'react';
 import { Button, Card, Field, Input, PageHeader, Select, Tag, useFeedback } from '../components/ui';
 import { account, call, message } from '../lib/api';
 import { useAuth, useData, useMe } from '../lib/data';
 import type { Lookup } from '../lib/types';
-import { getTheme, setTheme, type Theme } from '../theme';
+import { currentTheme, setTheme, watchTheme, type Theme } from '../theme';
 
 export default function Settings() {
   const me = useMe();
@@ -12,7 +12,7 @@ export default function Settings() {
   const { toast } = useFeedback();
   const [name, setName] = useState(me.name); const [department, setDepartment] = useState(me.department ?? '');
   const [old, setOld] = useState(''); const [password, setPassword] = useState('');
-  const [theme, pickTheme] = useState<Theme>(getTheme());
+  const theme = useSyncExternalStore(watchTheme, currentTheme);
   const [busy, setBusy] = useState('');
   const run = (key: string, work: () => Promise<unknown>, done: string) => async (e: FormEvent) => {
     e.preventDefault(); setBusy(key);
@@ -32,7 +32,7 @@ export default function Settings() {
         <div className="grid gap-5">
           <Card className="p-5"><h2 className="mb-4 text-lg font-semibold">Appearance</h2>
             <Field label="Theme" className="max-w-xs">{(id) => <Select id={id} value={theme} options={[{ value: 'system', label: 'Same as my device' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]}
-              onChange={(e) => { const t = e.target.value as Theme; pickTheme(t); setTheme(t); }} />}</Field></Card>
+              onChange={(e) => setTheme(e.target.value as Theme)} />}</Field></Card>
           <Card className="p-5"><h2 className="mb-4 text-lg font-semibold">Password</h2>
             <form className="grid gap-4" onSubmit={run('password', async () => { await account.updatePassword({ password, oldPassword: old }); setOld(''); setPassword(''); }, 'Password changed')}>
               <Field label="Current password">{(id) => <Input id={id} type="password" required autoComplete="current-password" value={old} onChange={(e) => setOld(e.target.value)} />}</Field>

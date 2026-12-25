@@ -109,7 +109,7 @@ export default function Import() {
         <>
           <Card className="mb-4 flex flex-wrap items-end gap-x-8 gap-y-4 p-5">
             <Count n={good.length} label="ready to import" /><Count n={bad.length} label="with errors" tone={bad.length ? 'text-danger' : ''} /><Count n={repeat.length} label="duplicates, skipped" />
-            <Field label="Assign these activities to" className="w-60">{(id) => <Select id={id} empty="Nobody yet" value={assignee} options={toOptions(people.filter((p) => p.active))} onChange={(e) => setAssignee(e.target.value)} />}</Field>
+            {me.isStaff && <Field label="Assign these activities to" className="w-60">{(id) => <Select id={id} empty="Nobody yet" value={assignee} options={toOptions(people.filter((p) => p.active))} onChange={(e) => setAssignee(e.target.value)} />}</Field>}
             <div className="ml-auto flex gap-2"><Button variant="outline" disabled={progress !== null} onClick={() => setDrafts(null)}>Back</Button>
               <Button busy={progress !== null} disabled={!good.length} onClick={run}>{progress !== null ? `Importing ${progress} of ${good.length}` : `Import ${plural(good.length, 'row')}`}</Button></div>
           </Card>

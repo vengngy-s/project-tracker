@@ -17,6 +17,7 @@ const Bau = lazy(() => import('./pages/Bau'));
 const Calendar = lazy(() => import('./pages/Calendar'));
 const Learning = lazy(() => import('./pages/Learning'));
 const Member = lazy(() => import('./pages/Member'));
+const Reports = lazy(() => import('./pages/Reports'));
 const Import = lazy(() => import('./pages/Import'));
 
 function App() {
@@ -27,7 +28,7 @@ function App() {
     <Routes><Route path="/register" element={<Register />} /><Route path="/forgot" element={<Forgot />} /><Route path="/reset" element={<Reset />} /><Route path="*" element={<SignIn />} /></Routes>
   );
   if (!profile.active) return <TurnedOff />;
-  const staff = profile.role !== 'member';
+  const staff = profile.role !== 'member', adds = staff || !!profile.lead;
   return (
     <DataProvider key={profile.$id}>
       <Suspense fallback={<Loading />}>
@@ -35,7 +36,8 @@ function App() {
           <Route index element={<Dashboard />} /><Route path="projects" element={<Projects />} /><Route path="projects/:id" element={<ProjectDetail />} />
           <Route path="activities" element={<Activities />} /><Route path="settings" element={<Settings />} />
           <Route path="bau" element={<Bau />} /><Route path="calendar" element={<Calendar />} /><Route path="learning" element={<Learning />} /><Route path="team/:id" element={<Member />} />
-          {staff && <><Route path="import" element={<Import />} /><Route path="team" element={<Team />} /></>}
+          <Route path="reports" element={<Reports />} />
+          {adds && <Route path="import" element={<Import />} />}{staff && <Route path="team" element={<Team />} />}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route></Routes>
       </Suspense>

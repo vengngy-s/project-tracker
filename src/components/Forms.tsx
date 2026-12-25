@@ -2,7 +2,7 @@ import { Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { PRIORITIES, STATUSES, completionType, delayDays, durationDays, statusFromProgress, syncProgress, today, type Status } from '../../functions/api/src/rules';
 import { call, message } from '../lib/api';
-import { useData, useMe } from '../lib/data';
+import { useCan, useData, useMe } from '../lib/data';
 import { plural, showDate, showTime } from '../lib/format';
 import type { ActivityView, Lookup, ProjectView, Update } from '../lib/types';
 import { toOptions } from './Filters';
@@ -57,6 +57,7 @@ export const DateField = ({ label, value, onChange, min, hint }: { label: string
 );
 
 export function ProjectForm({ project, onClose }: { project?: ProjectView; onClose: () => void }) {
+  const me = useMe();
   const { types } = useData();
   const owners = usePeopleOptions(project?.owner);
   const { busy, error, run } = useSave(onClose);
@@ -88,7 +89,7 @@ export function ProjectForm({ project, onClose }: { project?: ProjectView; onClo
         <DateField label="Start date" value={f.start_date} onChange={set('start_date')} />
         <DateField label="Due date" value={f.due_date} min={f.start_date} onChange={set('due_date')} />
         {f.status === 'Done' && <DateField label="Completed date" value={f.completed_date} min={f.start_date} hint="Today if left empty" onChange={set('completed_date')} />}
-        <Field label="Owner">{(id) => <Select id={id} empty="None" value={f.owner} options={owners} onChange={(e) => set('owner')(e.target.value)} />}</Field>
+        {me.isStaff && <Field label="Owner">{(id) => <Select id={id} empty="None" value={f.owner} options={owners} onChange={(e) => set('owner')(e.target.value)} />}</Field>}
         <Field label="Year" hint="Taken from the start date if left empty">{(id) => <Input id={id} type="number" min={2000} max={2100} value={f.year} onChange={(e) => set('year')(e.target.value)} />}</Field>
         <Field label="Remark" className="sm:col-span-2">{(id) => <Textarea id={id} maxLength={5000} value={f.remark} onChange={(e) => set('remark')(e.target.value)} />}</Field>
         <div className="grid gap-3 sm:col-span-2">
@@ -122,6 +123,9 @@ export function StatusProgress({ status, progress, hint, onChange }: { status: S
 
 export function ActivityDialog({ activity, projectRef, onClose }: { activity?: ActivityView; projectRef?: string; onClose: () => void }) {
   const me = useMe();
+  const can = useCan();
+  // Full editing for your own work, progress only when you have no lead yet, and reading only for a teammate's work.
+  const mode = !activity || can.manageActivity(activity) ? 'full' : activity.assigned_to === me.$id ? 'progress' : 'read';
   const { projects, activities } = useData();
   const assignees = usePeopleOptions(activity?.assigned_to);
   const { confirm } = useFeedback();
@@ -134,7 +138,7 @@ export function ActivityDialog({ activity, projectRef, onClose }: { activity?: A
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const action = !activity ? 'activity.create' : me.isStaff ? 'activity.update' : 'activity.progress';
+    const action = !activity ? 'activity.create' : mode === 'full' ? 'activity.update' : 'activity.progress';
     void run(() => call(action, { ...f, id: activity?.$id }), activity ? 'Activity saved' : 'Activity created');
   };
   const remove = async () => {
@@ -147,18 +151,19 @@ export function ActivityDialog({ activity, projectRef, onClose }: { activity?: A
   return (
     <Modal wide title={activity ? activity.activity_id : 'New activity'} description={activity ? `${activity.projectId} · ${activity.projectName}` : undefined} onClose={onClose}>
       <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
-        {me.isStaff ? (
+        {mode === 'full' ? (
           <>
             <Field label="Project" className="sm:col-span-2">{(id) => <Select id={id} required empty="Choose a project" value={f.project} options={projectOptions}
               onChange={(e) => { const p = projects.find((x) => x.$id === e.target.value); setF((x) => ({ ...x, project: e.target.value, waits_for: '', stakeholder: x.stakeholder || p?.stakeholder || '' })); }} />}</Field>
             <Field label="Activity name" className="sm:col-span-2">{(id) => <Textarea id={id} rows={2} required maxLength={500} value={f.name} onChange={(e) => set('name')(e.target.value)} />}</Field>
           </>
         ) : <p className="text-base font-medium sm:col-span-2">{activity?.name}</p>}
-        <StatusProgress status={f.status} progress={f.progress} onChange={(status, progress) => setF((x) => ({ ...x, status, progress }))} />
-        {f.status === 'Done' && <DateField label="Completed date" value={f.completed_date} min={f.start_date} hint="Today if left empty" onChange={set('completed_date')} />}
-        {me.isStaff && (
+        {mode === 'read' ? <div className="flex flex-wrap items-center gap-3 sm:col-span-2"><StatusBadge status={f.status} /><Progress value={f.progress} className="w-48" /><span className="text-muted-fg">{activity?.assignedName || 'Nobody yet'}</span></div>
+          : <StatusProgress status={f.status} progress={f.progress} onChange={(status, progress) => setF((x) => ({ ...x, status, progress }))} />}
+        {mode !== 'read' && f.status === 'Done' && <DateField label="Completed date" value={f.completed_date} min={f.start_date} hint="Today if left empty" onChange={set('completed_date')} />}
+        {mode === 'full' && (
           <>
-            <Field label="Assigned to">{(id) => <Select id={id} empty="Nobody yet" value={f.assigned_to} options={assignees} onChange={(e) => set('assigned_to')(e.target.value)} />}</Field>
+            {me.isStaff && <Field label="Assigned to">{(id) => <Select id={id} empty="Nobody yet" value={f.assigned_to} options={assignees} onChange={(e) => set('assigned_to')(e.target.value)} />}</Field>}
             <Field label="Priority">{(id) => <Select id={id} value={f.priority} options={PRIORITIES} onChange={(e) => set('priority')(e.target.value)} />}</Field>
             <DateField label="Start date" value={f.start_date} onChange={set('start_date')} />
             <DateField label="Due date" value={f.due_date} min={f.start_date} hint="Needed for on-time and overdue tracking" onChange={set('due_date')} />
@@ -169,13 +174,14 @@ export function ActivityDialog({ activity, projectRef, onClose }: { activity?: A
           </>
         )}
         {activity && <Facts a={activity} />}
-        <Field label="Remark" className="sm:col-span-2">{(id) => <Textarea id={id} maxLength={5000} value={f.remark} onChange={(e) => set('remark')(e.target.value)} />}</Field>
-        {activity && <Field label="Note for this update" hint="Saved in the history below" className="sm:col-span-2">{(id) => <Input id={id} maxLength={2000} value={f.note} onChange={(e) => set('note')(e.target.value)} />}</Field>}
+        {mode === 'read' ? f.remark && <p className="whitespace-pre-line sm:col-span-2"><span className="text-muted-fg">Remark: </span>{f.remark}</p>
+          : <Field label="Remark" className="sm:col-span-2">{(id) => <Textarea id={id} maxLength={5000} value={f.remark} onChange={(e) => set('remark')(e.target.value)} />}</Field>}
+        {activity && mode !== 'read' && <Field label="Note for this update" hint="Saved in the history below" className="sm:col-span-2">{(id) => <Input id={id} maxLength={2000} value={f.note} onChange={(e) => set('note')(e.target.value)} />}</Field>}
         <div className="grid gap-3 sm:col-span-2">
           {error && <Alert>{error}</Alert>}
           <div className="flex flex-wrap justify-end gap-2">
-            {activity && me.isStaff && <Button variant="danger" className="mr-auto" disabled={busy} onClick={remove}><Trash2 className="size-4" />Delete</Button>}
-            <Button variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" busy={busy}>{activity ? 'Save activity' : 'Create activity'}</Button>
+            {activity && mode === 'full' && can.remove(activity) && <Button variant="danger" className="mr-auto" disabled={busy} onClick={remove}><Trash2 className="size-4" />Delete</Button>}
+            <Button variant="outline" onClick={onClose}>{mode === 'read' ? 'Close' : 'Cancel'}</Button>{mode !== 'read' && <Button type="submit" busy={busy}>{activity ? 'Save activity' : 'Create activity'}</Button>}
           </div>
         </div>
       </form>
@@ -204,7 +210,7 @@ function History({ id }: { id: string }) {
         <ol className="grid gap-3">{rows.map((u) => (
           <li key={u.$id} className="grid gap-1">
             <div className="flex flex-wrap items-center gap-2"><StatusBadge status={u.new_status} /><Progress value={u.new_progress} className="w-32" /><span className="text-xs text-muted-fg">{u.user_name}, {showTime(u.$createdAt)}</span></div>
-            {u.note && <p>{u.note}</p>}
+            {u.note && <p className="whitespace-pre-line">{u.note}</p>}
           </li>
         ))}</ol>
       )}

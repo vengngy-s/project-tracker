@@ -69,12 +69,12 @@ export default function Bau() {
     <>
       <PageHeader title="BAU" sub="Recurring work. It is kept separate from your project figures.">
         {tab === 'Records' && <><Button variant="outline" disabled={!rows.length} onClick={() => save('xlsx')}><Download className="size-4" />Excel</Button><Button variant="outline" disabled={!rows.length} onClick={() => save('csv')}><Download className="size-4" />CSV</Button></>}
-        {me.isStaff && <Button onClick={() => setEdit('new')}><Plus className="size-4" />New BAU task</Button>}
+        {can.add && <Button onClick={() => setEdit('new')}><Plus className="size-4" />New BAU task</Button>}
       </PageHeader>
       <div className="mb-4"><Segments label="View" value={tab} options={['Records', 'Tasks'] as const} onChange={(v) => setParams((p) => { if (v === 'Tasks') p.set('tab', 'tasks'); else p.delete('tab'); return p; }, { replace: true })} /></div>
       {tab === 'Tasks' ? (
         <DataTable rows={tasks} columns={taskColumns} initialSort={{ key: 'id' }} onOpen={(t) => (can.manageBau(t) ? setEdit(t) : setParams({ task: t.$id }))}
-          empty={<Empty title="No BAU tasks yet">{me.isStaff ? 'Add one, and its records and deadlines are made for you.' : 'Your lead adds these.'}</Empty>} />
+          empty={<Empty title="No BAU tasks yet">{can.add ? 'Add one, and its records and deadlines are made for you.' : 'An administrator needs to choose a lead for you first.'}</Empty>} />
       ) : (
         <>
           <Figures items={[['On-time rate', s.rate], ['On time', s.onTime], ['Late', s.late, s.late ? 'text-danger' : ''], ['Overdue', s.overdue, s.overdue ? 'text-danger' : ''], ['Still open', s.open], ['Average delay', s.delay]]} className="md:grid-cols-6" />
@@ -116,6 +116,8 @@ function RecordDialog({ record: b, onClose }: { record: BauView; onClose: () => 
 
 function TaskForm({ task, onClose }: { task?: BauTask; onClose: () => void }) {
   const { days, bau } = useData();
+  const me = useMe();
+  const can = useCan();
   const { confirm } = useFeedback();
   const people = usePeopleOptions(task?.assigned_to);
   const { busy, error, run } = useSave(onClose);
@@ -140,13 +142,13 @@ function TaskForm({ task, onClose }: { task?: BauTask; onClose: () => void }) {
         {f.frequency === 'Custom' ? <Field label="Dates" hint="One date per line, such as 2027-03-31" error={wrong && `${wrong} is not a date. Use the form 2027-03-31`}>{(id) => <Textarea id={id} required value={f.custom_dates} onChange={(e) => set('custom_dates')(e.target.value)} />}</Field>
           : f.frequency === 'Daily' ? <Field label="Deadline">{(id) => <Input id={id} disabled value="The same day" />}</Field>
           : <Field label="Deadline: working day number" hint={f.frequency === 'Weekly' ? 'Leave empty for the last working day of the week' : 'Leave empty for the 5th working day'}>{(id) => <Input id={id} type="number" min={1} max={f.frequency === 'Weekly' ? 7 : 23} placeholder={f.frequency === 'Weekly' ? 'Last' : '5'} value={f.deadline_working_day} onChange={(e) => set('deadline_working_day')(e.target.value)} />}</Field>}
-        <Field label="Assigned to">{(id) => <Select id={id} empty="Nobody yet" value={f.assigned_to} options={people} onChange={(e) => set('assigned_to')(e.target.value)} />}</Field>
+        {me.isStaff && <Field label="Assigned to">{(id) => <Select id={id} empty="Nobody yet" value={f.assigned_to} options={people} onChange={(e) => set('assigned_to')(e.target.value)} />}</Field>}
         <Field label="Responsible department">{(id) => <Input id={id} maxLength={120} value={f.department} onChange={(e) => set('department')(e.target.value)} />}</Field>
         <DateField label="Start date" value={f.start_date} hint="Deadlines before this date are left out" onChange={set('start_date')} />
         <Field label="Running">{(id) => <Select id={id} value={f.active ? 'yes' : 'no'} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'Paused, no new records' }]} onChange={(e) => setF((x) => ({ ...x, active: e.target.value === 'yes' }))} />}</Field>
         <p className="rounded-lg bg-muted px-4 py-3 sm:col-span-2"><span className="text-muted-fg">Next deadlines: </span>{next.length ? next.map((p) => showDate(p.deadline)).join(', ') : 'none'}</p>
         <div className="grid gap-3 sm:col-span-2">{error && <Alert>{error}</Alert>}
-          <div className="flex flex-wrap justify-end gap-2">{task && <Button variant="danger" className="mr-auto" disabled={busy} onClick={remove}><Trash2 className="size-4" />Delete</Button>}<Button variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" busy={busy} disabled={!!wrong}>{task ? 'Save task' : 'Create task'}</Button></div></div>
+          <div className="flex flex-wrap justify-end gap-2">{task && can.remove(task) && <Button variant="danger" className="mr-auto" disabled={busy} onClick={remove}><Trash2 className="size-4" />Delete</Button>}<Button variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" busy={busy} disabled={!!wrong}>{task ? 'Save task' : 'Create task'}</Button></div></div>
       </form>
     </Modal>
   );
