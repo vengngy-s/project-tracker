@@ -84,7 +84,7 @@ async function refreshProject(store: Store, projectRef: string) {
   const activities = await store.find('activities', { project: projectRef });
   const readers = [project.owner, ...activities.map((a) => a.assigned_to)].filter(Boolean) as string[];
   await store.update('projects', projectRef,
-    { progress: progressOf(project.status, activities as any), activity_count: activities.length }, readers);
+    { progress: progressOf(project.status, project.progress ?? 0, activities as any), activity_count: activities.length }, readers);
 }
 
 /** Create a row with the next number. If someone else took that number first, try the next one. */
@@ -126,7 +126,8 @@ async function projectData(p: Payload, store: Store): Promise<Data> {
     name: text(p, 'name', 'Project name', 200, true),
     description: text(p, 'description', 'Description', 5000),
     type: await ref(store, 'project_types', p.type, 'Project type', true),
-    status: s, priority: priority(p), start_date: start, due_date: due, completed_date: completed,
+    // Used while the project has no activities. After that, refreshProject replaces it with their average.
+    status: s, progress: syncProgress(s, progress(p)), priority: priority(p), start_date: start, due_date: due, completed_date: completed,
     year: year(p, start),
     stakeholder: await ref(store, 'stakeholders', p.stakeholder, 'Stakeholder'),
     owner: await person(store, p.owner, 'Project owner'),
@@ -190,14 +191,14 @@ const actions: Record<string, Handler> = {
     need(actor, 'admin', 'manager');
     const data = await projectData(p, store);
     return createNumbered(store, 'projects', 'project_id', (n) => pad(n, 2),
-      { ...data, progress: progressOf(String(data.status), []), activity_count: 0 }, data.owner ? [String(data.owner)] : []);
+      { ...data, activity_count: 0 }, data.owner ? [String(data.owner)] : []);
   },
 
   async 'project.update'(p, actor, store) {
     need(actor, 'admin', 'manager');
     const old = await mustGet(store, 'projects', p.id, 'Project');
     const kept = keepPerson(p, 'owner', old);
-    const data = await projectData(kept, store);
+    const data = await projectData({ ...kept, progress: kept.progress ?? old.progress }, store);
     if (kept !== p) data.owner = old.owner;
     await store.update('projects', old.$id, data);
     await refreshProject(store, old.$id);

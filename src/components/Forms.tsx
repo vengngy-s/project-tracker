@@ -54,7 +54,7 @@ export function ProjectForm({ project, onClose }: { project?: ProjectView; onClo
   const { types, people } = useData();
   const { busy, error, run } = useSave(onClose);
   const [f, setF] = useState({
-    name: project?.name ?? '', description: project?.description ?? '', type: project?.type ?? '', status: project?.status ?? 'Not Started' as Status,
+    name: project?.name ?? '', description: project?.description ?? '', type: project?.type ?? '', status: project?.status ?? 'Not Started' as Status, progress: project?.progress ?? 0,
     priority: project?.priority ?? 'Medium', start_date: project?.start_date ?? today(), due_date: project?.due_date ?? '',
     completed_date: project?.completed_date ?? '', year: String(project?.year ?? ''), stakeholder: project?.stakeholder ?? '',
     owner: project?.owner ?? '', remark: project?.remark ?? '',
@@ -71,7 +71,12 @@ export function ProjectForm({ project, onClose }: { project?: ProjectView; onClo
         <Field label="Description" className="sm:col-span-2">{(id) => <Textarea id={id} maxLength={5000} value={f.description} onChange={(e) => set('description')(e.target.value)} />}</Field>
         <Field label="Project type">{(id) => <Select id={id} required empty="Choose a type" value={f.type} options={choices(types, f.type)} onChange={(e) => set('type')(e.target.value)} />}</Field>
         <StakeholderField value={f.stakeholder} onChange={set('stakeholder')} />
-        <Field label="Status">{(id) => <Select id={id} value={f.status} options={STATUSES} onChange={(e) => set('status')(e.target.value)} />}</Field>
+        {project?.activity_count ? (
+          <>
+            <Field label="Status">{(id) => <Select id={id} value={f.status} options={STATUSES} onChange={(e) => set('status')(e.target.value)} />}</Field>
+            <div><p className="mb-1.5 font-medium">Progress</p><Progress value={project.progress} className="h-9" /><p className="mt-1 text-xs text-muted-fg">Average of {plural(project.activity_count, 'activity', 'activities')}</p></div>
+          </>
+        ) : <StatusProgress status={f.status} progress={f.progress} hint="Calculated for you once the project has activities" onChange={(status, progress) => setF((x) => ({ ...x, status, progress }))} />}
         <Field label="Priority">{(id) => <Select id={id} value={f.priority} options={PRIORITIES} onChange={(e) => set('priority')(e.target.value)} />}</Field>
         <DateField label="Start date" value={f.start_date} onChange={set('start_date')} />
         <DateField label="Due date" value={f.due_date} min={f.start_date} onChange={set('due_date')} />
@@ -89,13 +94,20 @@ export function ProjectForm({ project, onClose }: { project?: ProjectView; onClo
 }
 
 /** Status and progress move together, following the same rules the server applies. */
-function StatusProgress({ status, progress, onChange }: { status: Status; progress: number; onChange: (s: Status, p: number) => void }) {
+function StatusProgress({ status, progress, hint, onChange }: { status: Status; progress: number; hint?: string; onChange: (s: Status, p: number) => void }) {
+  const move = (value: string) => {
+    const p = Math.min(100, Math.max(0, Math.round(Number(value) || 0)));
+    const s = statusFromProgress(status, p);
+    onChange(s, syncProgress(s, p));
+  };
   return (
     <>
       <Field label="Status">{(id) => <Select id={id} value={status} options={STATUSES} onChange={(e) => { const s = e.target.value as Status; onChange(s, syncProgress(s, progress)); }} />}</Field>
-      <Field label={`Progress: ${progress}%`}>{(id) => (
-        <input id={id} type="range" min={0} max={100} step={5} value={progress} className="mt-2 w-full accent-(--primary)"
-          onChange={(e) => { const s = statusFromProgress(status, +e.target.value); onChange(s, syncProgress(s, +e.target.value)); }} />
+      <Field label="Progress %" hint={hint}>{(id) => (
+        <div className="flex items-center gap-3">
+          <input type="range" aria-label="Progress slider" min={0} max={100} value={progress} className="min-w-0 flex-1 accent-(--primary)" onChange={(e) => move(e.target.value)} />
+          <Input id={id} type="number" inputMode="numeric" min={0} max={100} className="w-20" value={String(progress)} onFocus={(e) => e.target.select()} onChange={(e) => move(e.target.value)} />
+        </div>
       )}</Field>
     </>
   );

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { isOverdue, progressOf } from '../../functions/api/src/rules';
+import { isOverdue, syncProgress } from '../../functions/api/src/rules';
 import { account, call, listAll, message } from './api';
 import type { Activity, ActivityView, Lookup, Profile, Project, ProjectView } from './types';
 
@@ -89,7 +89,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const types = names(raw.types), holders = names(raw.stakeholders), people = names(raw.people);
     const label = (map: Map<string, string>, id: string | null) => (id ? map.get(id) ?? 'Unknown' : '');
     const projects = raw.projects.map((p) => ({
-      ...p, progress: p.activity_count ? p.progress : progressOf(p.status, []), typeName: label(types, p.type), stakeholderName: label(holders, p.stakeholder), ownerName: label(people, p.owner),
+      ...p, progress: p.activity_count ? p.progress : syncProgress(p.status, p.progress ?? 0), typeName: label(types, p.type), stakeholderName: label(holders, p.stakeholder), ownerName: label(people, p.owner),
     }));
     const lookup = new Map(projects.map((p) => [p.$id, p]));
     const activities = raw.activities.map((a) => {

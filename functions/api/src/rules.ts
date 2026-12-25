@@ -61,9 +61,9 @@ export function projectProgress(items: { status: string; progress: number; weigh
   return Math.round(live.reduce((s, a) => s + a.progress * (a.weight ?? 1), 0) / total);
 }
 
-/** A project's progress. With no activities to average, a Done project is 100% and any other is 0%. */
-export const progressOf = (status: string, items: { status: string; progress: number; weight?: number }[]): number =>
-  items.length ? projectProgress(items) : status === 'Done' ? 100 : 0;
+/** A project's progress: the average of its activities, or the value set by hand while it has none. */
+export const progressOf = (status: Status, byHand: number, items: { status: string; progress: number; weight?: number }[]): number =>
+  items.length ? projectProgress(items) : syncProgress(status, byHand);
 
 interface Dated { status: string; start_date?: string | null; due_date?: string | null; completed_date?: string | null }
 
