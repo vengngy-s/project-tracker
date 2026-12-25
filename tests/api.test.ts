@@ -54,7 +54,6 @@ describe('accounts', () => {
     expect(await as('new', 'profile.ensure')).toMatchObject({ role: 'member', active: true });
     for (const t of ['projects', 'activities', 'stakeholders', 'bau_cycles', 'courses']) expect(s.visible(t, 'new')).toHaveLength(0);
     expect(s.visible('profiles', 'new').map((p) => p.$id)).toEqual(['new']);
-    await expect(as('new', 'project.create', { name: 'X', type })).rejects.toThrow(/choose a lead/);
     expect(s.visible('profiles', 'mia').map((p) => p.$id)).not.toContain('new');
   });
   it('lets in people who were waiting under the old rule', async () => {
@@ -205,16 +204,33 @@ describe('members adding their own work', () => {
     const given = await activity(p, { name: 'Given', assigned_to: 'sean' });
     await expect(as('sean', 'activity.delete', { id: given.$id })).rejects.toThrow(/you created/);
   });
-  it('waits until an administrator has chosen a lead', async () => {
+  it('lets people without a lead add work, privately and up to a limit', async () => {
     s.addUser('solo', 'Solo', 'member');
-    for (const [x, d] of [['project.create', { name: 'x', type }], ['bau.save', { name: 'x', frequency: 'Daily' }], ['lookup.save', { kind: 'stakeholder', name: 'x' }]] as const) await expect(as('solo', x, d)).rejects.toThrow(/choose a lead/);
     await as('boss', 'lookup.save', { kind: 'stakeholder', name: 'Digital' });
+    const p = await as('solo', 'project.create', { name: 'x', type }); await as('solo', 'activity.create', { project: p.$id, name: 'a' });
+    const t = await as('solo', 'bau.save', { name: 'x', frequency: 'Weekly' });
+    expect((await as('solo', 'project.update', { ...p, id: p.$id, name: 'y' })).name).toBe('y');
+    for (const u of ['sean', 'mia', 'lia']) for (const x of ['projects', 'activities', 'bau_cycles']) expect(s.visible(x, u), `${u} ${x}`).toHaveLength(0);
+    expect(s.visible('projects', 'boss')).toHaveLength(1);
     expect(await as('solo', 'stakeholders')).toEqual([]);
+    await expect(as('solo', 'lookup.save', { kind: 'stakeholder', name: 'x' })).rejects.toThrow(/lead/);
+    for (let i = 1; i < 20; i++) await as('solo', 'project.create', { name: `p${i}`, type });
+    await expect(as('solo', 'project.create', { name: 'one too many', type })).rejects.toThrow(/up to 20 projects/);
+    for (let i = 1; i < 20; i++) await as('solo', 'bau.save', { name: `b${i}`, frequency: 'Annually' });
+    await expect(as('solo', 'bau.save', { name: 'one too many', frequency: 'Weekly' })).rejects.toThrow(/up to 20 BAU/);
+    await as('solo', 'bau.save', { ...t, id: t.$id, name: 'still editable' });
+    for (let i = 0; i < 4; i++) await as('solo', 'import.commit', { rows: Array.from({ length: 24 }, (_, k) => excel({ project_id: p.project_id, activity_name: `i${i}-${k}` })) });
+    await expect(as('solo', 'import.commit', { rows: Array.from({ length: 4 }, (_, k) => excel({ project_id: p.project_id, activity_name: `z${k}` })) })).rejects.toThrow(/up to 100 activities/);
+  });
+  it('opens their work to the group once they have a lead, and moves it with them', async () => {
+    s.addUser('solo', 'Solo', 'member');
+    await as('boss', 'lookup.save', { kind: 'stakeholder', name: 'Digital' });
+    await as('solo', 'project.create', { name: 'x', type }); await as('solo', 'bau.save', { name: 'x', frequency: 'Weekly' });
     await project({ owner: 'mia' });
     await as('boss', 'user.update', { id: 'solo', role: 'member', active: true, lead: 'mia' });
     expect(await as('solo', 'stakeholders')).toHaveLength(1);
-    expect(s.visible('projects', 'solo')).toHaveLength(1);
-    expect((await as('solo', 'project.create', { name: 'x', type })).owner).toBe('solo');
+    expect(s.visible('projects', 'solo')).toHaveLength(2); expect(s.visible('projects', 'dara')).toHaveLength(2);
+    expect(s.visible('bau_cycles', 'mia').length).toBeGreaterThan(0); expect(s.visible('bau_cycles', 'dara')).toHaveLength(0);
     await as('boss', 'user.update', { id: 'solo', role: 'member', active: true, lead: 'lia' });
     expect(s.visible('projects', 'solo').map((p) => p.name)).toEqual(['x']);
     expect(s.visible('projects', 'dara').map((p) => p.name)).toEqual(['P']);
@@ -354,6 +370,8 @@ describe('import', () => {
     expect((await s.find('activities'))[0].assigned_to).toBe('sean');
     expect((await s.find('projects'))[0].owner).toBe('sean');
     s.addUser('solo', 'Solo', 'member');
-    await expect(as('solo', 'import.commit', { rows: [excel()] })).rejects.toThrow(/choose a lead/);
+    expect(await as('solo', 'import.commit', { rows: [excel({ project_id: '40', stakeholder: 'Hidden list' })] })).toMatchObject({ created: 1, errors: [] });
+    expect((await s.find('activities', { assigned_to: 'solo' }))[0].stakeholder).toBeNull();
+    expect((await s.find('stakeholders')).map((x) => x.name)).not.toContain('Hidden list');
   });
 });

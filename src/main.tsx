@@ -28,7 +28,7 @@ function App() {
     <Routes><Route path="/register" element={<Register />} /><Route path="/forgot" element={<Forgot />} /><Route path="/reset" element={<Reset />} /><Route path="*" element={<SignIn />} /></Routes>
   );
   if (!profile.active) return <TurnedOff />;
-  const staff = profile.role !== 'member', adds = staff || !!profile.lead;
+  const staff = profile.role !== 'member';
   return (
     <DataProvider key={profile.$id}>
       <Suspense fallback={<Loading />}>
@@ -37,7 +37,7 @@ function App() {
           <Route path="activities" element={<Activities />} /><Route path="settings" element={<Settings />} />
           <Route path="bau" element={<Bau />} /><Route path="calendar" element={<Calendar />} /><Route path="learning" element={<Learning />} /><Route path="team/:id" element={<Member />} />
           <Route path="reports" element={<Reports />} />
-          {adds && <Route path="import" element={<Import />} />}{staff && <Route path="team" element={<Team />} />}
+          <Route path="import" element={<Import />} />{staff && <Route path="team" element={<Team />} />}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route></Routes>
       </Suspense>

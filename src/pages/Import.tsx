@@ -71,6 +71,7 @@ export default function Import() {
   return (
     <>
       <PageHeader title="Excel import" sub="Bring in your existing records. Project_ID values stay exactly as they are." />
+      {!me.isStaff && !me.lead && <p className="mb-4 rounded-lg bg-soft px-4 py-3 text-soft-fg">You have no lead yet, so the Stakeholder column is left out, and you can add up to 20 projects and 100 activities.</p>}
       {error && <div className="mb-4"><Alert>{error}</Alert></div>}
 
       {result && (

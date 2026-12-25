@@ -26,7 +26,6 @@ const columns: Col<ProjectView>[] = [
 ];
 
 export function Projects() {
-  const can = useCan();
   const { projects, types, stakeholders } = useData();
   const { toast } = useFeedback();
   const go = useNavigate();
@@ -41,7 +40,7 @@ export function Projects() {
       <PageHeader title="Projects">
         <Button variant="outline" disabled={!rows.length} onClick={() => save('xlsx')}><Download className="size-4" />Excel</Button>
         <Button variant="outline" disabled={!rows.length} onClick={() => save('csv')}><Download className="size-4" />CSV</Button>
-        {can.add && <Button onClick={() => setAdding(true)}><Plus className="size-4" />New project</Button>}
+        <Button onClick={() => setAdding(true)}><Plus className="size-4" />New project</Button>
       </PageHeader>
       <FilterBar state={filters} filters={[{ key: 'q', label: 'Search projects', type: 'search' }, { key: 'year', label: 'All years', options: yearsOf(projects) }, { key: 'type', label: 'All types', options: toOptions(types) },
         { key: 'status', label: 'All statuses', options: STATUSES }, { key: 'stakeholder', label: 'All stakeholders', options: toOptions(stakeholders) }, { key: 'priority', label: 'All priorities', options: PRIORITIES }]} />
@@ -74,7 +73,7 @@ export function ProjectDetail() {
       <PageHeader title={p.name} sub={<Link className="hover:underline" to="/projects">Projects / {p.project_id}</Link>}>
         {me.isAdmin && <Button variant="danger" onClick={remove}><Trash2 className="size-4" />Delete</Button>}
         {can.manageProject(p) && <Button variant="outline" onClick={() => setDialog('edit')}><Pencil className="size-4" />Edit</Button>}
-        {can.add && <Button onClick={() => setDialog('add')}><Plus className="size-4" />Add activity</Button>}
+        <Button onClick={() => setDialog('add')}><Plus className="size-4" />Add activity</Button>
       </PageHeader>
       <Card className="mb-5 p-5">
         <div className="flex flex-wrap items-center gap-4"><StatusBadge status={p.status} /><Progress value={p.progress} className="w-full max-w-sm" /></div>

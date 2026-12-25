@@ -131,10 +131,10 @@ export function useCan() {
   const { people } = useData();
   // Leads can open only their own profile and their members', and members only their own, so this list is exactly whose work they manage.
   const mine = (id: string | null) => me.isAdmin || (!!id && people.some((p) => p.$id === id));
-  const add = me.isStaff || !!me.lead;
-  const manage = (person: string | null, creator: string | null) => add && mine(person ?? creator);
+  const manage = (person: string | null, creator: string | null) => mine(person ?? creator);
   return {
-    add,
+    /** Without a lead, the shared stakeholder list is closed. */
+    stakeholders: me.isStaff || !!me.lead,
     manageProject: (p: Project) => manage(p.owner, p.created_by),
     manageActivity: (a: Activity) => manage(a.assigned_to, a.created_by) || (me.isStaff && !a.assigned_to),
     manageBau: (t: BauTask) => manage(t.assigned_to, t.created_by),

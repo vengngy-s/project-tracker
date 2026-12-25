@@ -57,9 +57,14 @@ function checkOrder(start: string | null, due: string | null, completed: string 
 function need(actor: Actor, ...roles: Role[]) {
   if (!roles.includes(actor.role)) throw new ApiError('Your role does not allow this.', 403);
 }
-/** Leads and administrators may add work, and so may members who have a lead. */
-function needWork(access: Access, actor: Actor) {
-  if (!access.canWork(actor)) throw new ApiError('An administrator needs to choose a lead for you before you can add work.', 403);
+/** Everyone may add their own work. Until an administrator has chosen a lead for someone, only up to these limits. */
+export const LIMITS = { projects: [20, 'projects'], activities: [100, 'activities'], bau_templates: [20, 'BAU tasks'] } as const;
+async function checkLimit(store: Store, access: Access, actor: Actor, table: keyof typeof LIMITS, adding = 1) {
+  if (access.known(actor)) return;
+  const [most, name] = LIMITS[table];
+  if ((await store.find(table, { created_by: actor.id })).length + adding > most) {
+    throw new ApiError(`You can add up to ${most} ${name} until an administrator chooses a lead for you.`, 403);
+  }
 }
 async function mustGet(store: Store, table: string, id: unknown, label: string): Promise<Row> {
   const row = typeof id === 'string' && id ? await store.get(table, id) : null;
@@ -242,11 +247,11 @@ const actions: Record<string, Handler> = {
   },
 
   /** Members cannot open the table itself, because sign-up is open to anyone. Those with a lead get the list here. */
-  async stakeholders(_p, actor, store) { return (await Access.load(store)).canWork(actor) ? store.find('stakeholders') : []; },
+  async stakeholders(_p, actor, store) { return (await Access.load(store)).known(actor) ? store.find('stakeholders') : []; },
 
   async 'project.create'(p, actor, store) {
     const access = await Access.load(store);
-    needWork(access, actor);
+    await checkLimit(store, access, actor, 'projects');
     const data: Data = { ...await projectData(own(p, actor, 'owner'), store, actor, access), activity_count: 0, created_by: actor.id };
     return createNumbered(store, 'projects', 'project_id', (n) => pad(n, 2), data, access.projectOwnerReaders(data as Row));
   },
@@ -292,7 +297,7 @@ const actions: Record<string, Handler> = {
 
   async 'activity.create'(p, actor, store) {
     const access = await Access.load(store);
-    needWork(access, actor);
+    await checkLimit(store, access, actor, 'activities');
     const project = await mustGet(store, 'projects', p.project, 'Project');
     const others = await store.find('activities', { project: project.$id });
     if (actor.role !== 'admin' && !access.projectReaders(project, others).includes(actor.id)) throw new ApiError(OUTSIDE, 403);
@@ -354,10 +359,10 @@ const actions: Record<string, Handler> = {
   // ---------- BAU ----------
   async 'bau.save'(input, actor, store) {
     const access = await Access.load(store);
-    needWork(access, actor);
     const p = own(input, actor, 'assigned_to');
     const old = p.id ? await mustGet(store, 'bau_templates', p.id, 'BAU task') : undefined;
     if (old && !access.managesBau(actor, old)) throw new ApiError(OUTSIDE, 403);
+    if (!old) await checkLimit(store, access, actor, 'bau_templates');
     if (!isFrequency(p.frequency)) throw new ApiError('Choose how often the task runs.');
     const day = p.deadline_working_day ? Number(p.deadline_working_day) : null;
     if (day !== null && (!Number.isInteger(day) || day < 1 || day > 23)) throw new ApiError('The deadline must be working day 1 to 23.');
@@ -464,7 +469,8 @@ const actions: Record<string, Handler> = {
   async 'lookup.save'(p, actor, store) {
     const table = LOOKUPS[p.kind as keyof typeof LOOKUPS];
     if (!table) throw new ApiError('Unknown list.');
-    if (p.kind === 'type' || p.id) need(actor, 'admin'); else needWork(await Access.load(store), actor);
+    if (p.kind === 'type' || p.id) need(actor, 'admin');
+    else if (!(await Access.load(store)).known(actor)) throw new ApiError('You can add stakeholders after an administrator chooses a lead for you.', 403);
     const name = text(p, 'name', 'Name', 120, true);
     const clash = (await store.find(table)).find((r) => sameText(r.name, name) && r.$id !== p.id);
     if (clash) throw new ApiError(`"${clash.name}" is already on the list.`, 409);
@@ -475,11 +481,11 @@ const actions: Record<string, Handler> = {
   /** Import up to IMPORT_LIMIT activities. Creates missing projects and stakeholders, and skips duplicates. */
   async 'import.commit'(input, actor, store) {
     const access = await Access.load(store);
-    needWork(access, actor);
     const p = own(input, actor, 'assigned_to');
     const rows: Payload[] = Array.isArray(p.rows) ? p.rows : [];
     if (!rows.length) throw new ApiError('There are no rows to import.');
     if (rows.length > IMPORT_LIMIT) throw new ApiError(`Send at most ${IMPORT_LIMIT} rows at a time.`);
+    await checkLimit(store, access, actor, 'activities', rows.length);
 
     const result = { created: 0, skipped: 0, projects: 0, errors: [] as { row: number; message: string }[] };
     const lists = {
@@ -525,10 +531,12 @@ const actions: Record<string, Handler> = {
           start_date: start, due_date: due, completed_date: completed, year: y,
           assigned_to: assignee, created_by: actor.id, remark: text(r, 'remark', 'Remark', 5000),
         };
-        activity.stakeholder = await lookup('stakeholders', text(r, 'stakeholder', 'Stakeholder', 120), true);
+        // Shared lists stay closed to people without a lead, so their stakeholder column is left out.
+        activity.stakeholder = !access.known(actor) ? null : await lookup('stakeholders', text(r, 'stakeholder', 'Stakeholder', 120), true);
 
         let project = projects.get(projectId);
         if (!project) {
+          await checkLimit(store, access, actor, 'projects');
           const projectName = text(r, 'project_name', 'Project_Name', 200, true);
           const type = await lookup('project_types', text(r, 'project_type', 'Project_Type', 120) || 'Other', actor.role === 'admin');
           project = await store.create('projects', {

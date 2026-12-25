@@ -28,7 +28,7 @@ Every push to `main` starts `.github/workflows/deploy.yml`. It runs the tests, t
 After the first successful run, delete the `ADMIN_PASSWORD` and `ADMIN_EMAIL` secrets. They are only used to create the first administrator. If the API key expires, make a new one and replace the secret.
 
 ### Add your team
-Sign-up is open: anyone with the link can create an account. A new account is a Member, and it cannot see or add projects until it has a lead. Then, under **Team members**, an administrator:
+Sign-up is open: anyone with the link can create an account. A new account is a Member who can add their own work. Until they have a lead, only they and administrators see it, the stakeholder list is hidden from them, and they can add up to 20 projects, 100 activities and 20 BAU tasks. Then, under **Team members**, an administrator:
 1. gives each lead the **Lead** role
 2. chooses a **Lead** for every member
 

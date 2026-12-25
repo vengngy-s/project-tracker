@@ -13,6 +13,11 @@
   --primary: #3b86e8; --primary-fg: #ffffff; --soft: #1a2c47; --soft-fg: #93c0fb; --danger: #ee7072;
   --done: #0aac23; --progress: #338ced; --pending: #d28e05; --hold: #9887ef; --idle: #6d7787; --cancelled: #434b58; --late: #eb6263; --today: #ff922b;
 }
+/* The left panel is the same green in light and dark mode, with dark text because white is hard to read on it. */
+.panel {
+  --card: #92d050; --fg: #14210a; --muted-fg: #26390f; --muted: #83c23f; --line: #7ab43a;
+  --primary: #14210a; --soft: #ffffff; --soft-fg: #14210a;
+}
 @theme inline {
   --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans Khmer', sans-serif;
   --color-bg: var(--bg); --color-card: var(--card); --color-fg: var(--fg); --color-muted: var(--muted);

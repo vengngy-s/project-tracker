@@ -3,14 +3,13 @@ import { CalendarDays, FileChartColumn, Monitor, Moon, Sun, ChartNoAxesColumn, F
 import { Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { isDemo } from '../lib/api';
-import { useAuth, useCan, useData, useMe } from '../lib/data';
+import { useAuth, useData, useMe } from '../lib/data';
 import { ROLE_NAME } from '../lib/format';
 import { currentTheme, setTheme, watchTheme } from '../theme';
 import { Alert, Button, Input, Loading } from './ui';
 
 export function Layout() {
   const me = useMe();
-  const can = useCan();
   const { signOut } = useAuth();
   const { loading, error, refresh } = useData();
   const [open, setOpen] = useState(false);
@@ -22,16 +21,16 @@ export function Layout() {
     { to: '/', label: 'Dashboard', icon: LayoutDashboard, show: true }, { to: '/projects', label: 'Projects', icon: FolderKanban, show: true },
     { to: '/activities', label: 'Activities', icon: ListChecks, show: true }, { to: '/bau', label: 'BAU', icon: Repeat, show: true },
     { to: '/calendar', label: 'Calendar', icon: CalendarDays, show: true }, { to: '/learning', label: 'Self-Learning', icon: GraduationCap, show: true }, { to: '/reports', label: 'Reports', icon: FileChartColumn, show: true },
-    { to: `/team/${me.$id}`, label: 'My progress', icon: ChartNoAxesColumn, show: !me.isStaff }, { to: '/import', label: 'Excel import', icon: Upload, show: can.add },
+    { to: `/team/${me.$id}`, label: 'My progress', icon: ChartNoAxesColumn, show: !me.isStaff }, { to: '/import', label: 'Excel import', icon: Upload, show: true },
     { to: '/team', label: 'Team members', icon: Users, show: me.isStaff }, { to: '/settings', label: 'Settings', icon: Settings, show: true },
   ].filter((l) => l.show);
 
   return (
     <div className="min-h-dvh lg:flex">
       {open && <div className="fixed inset-0 z-20 bg-black/40 lg:hidden" onClick={() => setOpen(false)} />}
-      <aside className={clsx('fixed inset-y-0 left-0 z-30 flex w-60 flex-col border-r bg-card transition-[width,translate,visibility] lg:sticky lg:top-0 lg:visible lg:h-dvh lg:translate-x-0', slim && 'lg:w-16', !open && 'invisible -translate-x-full')}>
-        <div className="flex h-14 items-center gap-2.5 border-b px-3.5">
-          <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="h-7 w-auto" /><span className={clsx('font-semibold whitespace-nowrap', slim && 'lg:hidden')}>Project Tracker</span>
+      <aside className={clsx('fixed inset-y-0 left-0 z-30 panel flex w-60 flex-col border-r bg-card text-fg transition-[width,translate,visibility] lg:sticky lg:top-0 lg:visible lg:h-dvh lg:translate-x-0', slim && 'lg:w-16', !open && 'invisible -translate-x-full')}>
+        <div className="flex h-14 items-center gap-2.5 border-b px-3">
+          <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="h-8 w-10 shrink-0 rounded-lg bg-white object-contain p-0.5" /><span className={clsx('font-semibold whitespace-nowrap', slim && 'lg:hidden')}>Project Tracker</span>
         </div>
         <nav className="grid gap-1 overflow-y-auto p-2.5" aria-label="Main">
           {links.map(({ to, label, icon: Icon }) => (
@@ -72,7 +71,7 @@ function ThemeSwitch({ slim }: { slim: boolean }) {
     <>
       <div role="group" aria-label="Theme" className={clsx('mx-1 mb-2 grid grid-cols-3 gap-0.5 rounded-lg bg-muted p-0.5', slim && 'lg:hidden')}>
         {THEMES.map(({ value, label, icon: Icon }) => (
-          <button key={value} aria-pressed={value === theme} onClick={() => setTheme(value)} className={clsx('flex h-8 items-center justify-center gap-1 rounded-md text-xs font-medium', value === theme ? 'bg-card text-fg shadow-sm' : 'text-muted-fg hover:text-fg')}>
+          <button key={value} aria-pressed={value === theme} onClick={() => setTheme(value)} className={clsx('flex h-8 items-center justify-center gap-1 rounded-md text-xs font-medium', value === theme ? 'bg-soft text-soft-fg shadow-sm' : 'text-muted-fg hover:text-fg')}>
             <Icon className="size-3.5" />{label}</button>
         ))}
       </div>

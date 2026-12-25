@@ -32,12 +32,12 @@ export class Access {
     const lead = this.leadOf(id) ?? id;
     return [...new Set([id, lead, ...[...this.people.keys()].filter((m) => this.leadOf(m) === lead)])];
   }
-  /** Sign-up is open, so a member may add work only after an administrator has given them a lead. */
-  canWork(actor: Actor): boolean { return actor.role !== 'member' || !!this.leadOf(actor.id); }
+  /** Sign-up is open, so members without a lead are treated as unknown: they get limits, and no shared lists. */
+  known(actor: Actor): boolean { return actor.role !== 'member' || !!this.leadOf(actor.id); }
   /** May this actor manage that person's work? */
   manages(actor: Actor, id: string | null | undefined): boolean {
     if (actor.role === 'admin') return true;
-    if (!id || !this.canWork(actor)) return false;
+    if (!id) return false;
     return id === actor.id || (actor.role === 'manager' && this.leadOf(id) === actor.id);
   }
 

@@ -29,6 +29,7 @@ export function usePeopleOptions(current: string | null | undefined) {
 const choices = (rows: Lookup[], current: string) => toOptions(rows.filter((r) => r.active || r.$id === current));
 
 function StakeholderField({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+  const can = useCan();
   const { stakeholders, refresh } = useData();
   const { toast } = useFeedback();
   const [name, setName] = useState<string | null>(null);
@@ -37,6 +38,7 @@ function StakeholderField({ value, onChange }: { value: string; onChange: (id: s
     try { const r = await call<Lookup>('lookup.save', { kind: 'stakeholder', name }); await refresh(); onChange(r.$id); setName(null); }
     catch (e) { toast(message(e), true); }
   };
+  if (!can.stakeholders) return null;
   return (
     <Field label="Stakeholder">{(id) => name === null ? (
       <Select id={id} empty="None" value={value} options={[...choices(stakeholders, value), { value: '+', label: 'Add new…' }]}

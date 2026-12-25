@@ -48,7 +48,7 @@ export function Register() {
   const [f, setF] = useState({ name: '', email: '', password: '' });
   const { busy, error, submit } = useSubmit(() => register(f.name.trim(), f.email, f.password));
   return (
-    <Frame title="Create an account" sub="After an administrator chooses your lead, you can see your group’s projects and add your own.">
+    <Frame title="Create an account" sub="You can add your own projects right away. An administrator then connects you to your group.">
       <form onSubmit={submit} className="grid gap-4">
         <Field label="Full name">{(id) => <Input id={id} required maxLength={120} autoComplete="name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />}</Field>
         <Field label="Email">{(id) => <Input id={id} type="email" required autoComplete="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />}</Field>
