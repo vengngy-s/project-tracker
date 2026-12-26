@@ -62,12 +62,18 @@ export function Register() {
 }
 export function Forgot() {
   const [email, setEmail] = useState(''); const [sent, setSent] = useState(false);
-  const { busy, error, submit } = useSubmit(async () => { await account.createRecovery({ email, url: `${location.origin}${import.meta.env.BASE_URL}reset` }); setSent(true); });
+  const [unknown, setUnknown] = useState('');
+  const { busy, error, submit } = useSubmit(async () => {
+    setUnknown('');
+    try { await account.createRecovery({ email, url: `${location.origin}${import.meta.env.BASE_URL}reset` }); setSent(true); }
+    catch (x) { if ((x as { type?: string }).type !== 'user_not_found') throw x; setUnknown(email); }
+  });
   return (
     <Frame title="Reset your password">
       {sent ? <p>Check your email for a link to choose a new password. It works for one hour.</p> : (
         <form onSubmit={submit} className="grid gap-4">
           <Field label="Email">{(id) => <Input id={id} type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
+          {unknown && <Alert><p className="min-w-0 break-words">There is no account for {unknown} yet. Check the spelling, or <Link className="font-medium underline" to="/register">create an account</Link>.</p></Alert>}
           {error && <Alert>{error}</Alert>}
           <Button type="submit" busy={busy}>Send reset link</Button>
         </form>
