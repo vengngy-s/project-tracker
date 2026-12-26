@@ -74,11 +74,8 @@ createServer(async (req, res) => {
       user!.password = b.password; return send(200, account());
     }
     if (route === 'DELETE /account/sessions/current') { sessions.delete(sid); res.writeHead(204); return res.end(); }
-    if (route === 'POST /account/recovery') {
-      const b = await body(req);
-      if (![...store.users.values()].some((u) => u.email === b.email)) throw new Http(404, 'User with the requested ID could not be found.', 'user_not_found');
-      return send(201, {});
-    }
+    // Like Appwrite: the same answer whether or not the account exists.
+    if (route === 'POST /account/recovery') return send(201, {});
     const list = /^GET \/tablesdb\/[^/]+\/tables\/([^/]+)\/rows$/.exec(route);
     if (list) {
       account();
