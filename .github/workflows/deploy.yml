@@ -39,3 +39,37 @@ jobs:
             exit 0
           fi
           npm run deploy
+
+  # The same website on GitHub Pages. Sign-in and data still use Appwrite.
+  github-pages:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - id: pages
+        uses: actions/configure-pages@v6
+      - run: npm run build
+        env:
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          VITE_APPWRITE_ENDPOINT: https://sgp.cloud.appwrite.io/v1
+          VITE_APPWRITE_PROJECT_ID: 6b2cd765003d311fad32
+          VITE_APPWRITE_DATABASE_ID: tracker
+          VITE_APPWRITE_FUNCTION_ID: api
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+      - id: deployment
+        uses: actions/deploy-pages@v5

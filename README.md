@@ -27,12 +27,14 @@ Every push to `main` starts `.github/workflows/deploy.yml`. It runs the tests, t
 
 After the first successful run, delete the `ADMIN_PASSWORD` and `ADMIN_EMAIL` secrets. They are only used to create the first administrator. If the API key expires, make a new one and replace the secret.
 
-### GitHub Pages address
-The website is also at https://vengngy-s.github.io/project-tracker-3d311fad32/. That public repository holds only the finished website files, never this source code. To update it, build with the address filled in, then copy `dist` into that repository and push:
-```bash
-BASE_PATH=/project-tracker-3d311fad32 npm run build
-```
-Sign-in and data still use Appwrite, so `sgp.cloud.appwrite.io` must be reachable.
+### Two addresses
+Every push publishes the same website to both, with the same accounts and data:
+- https://vengngy-s.github.io/project-tracker/ (GitHub Pages)
+- https://project-tracker-3d311fad32.appwrite.network (Appwrite)
+
+Sign-in and data always use Appwrite, so `sgp.cloud.appwrite.io` must be reachable.
+
+**This repository is public.** Never commit real project data, names or passwords. Git ignores `.env`, Excel and CSV files.
 
 ### Add your team
 Sign-up is open: anyone with the link can create an account. A new account is a Member who can add their own work. Until they have a lead, only they and administrators see it, the stakeholder list is hidden from them, and they can add up to 20 projects, 100 activities and 20 BAU tasks. Then, under **Team members**, an administrator:
