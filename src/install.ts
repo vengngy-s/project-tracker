@@ -22,11 +22,11 @@ export async function install() {
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); offer = e as InstallPrompt; changed(); });
 addEventListener('appinstalled', () => { installed = true; offer = null; changed(); });
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => { /* the site works without it */ });
+if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => { /* the site works without it */ });
 
 // An app left open for days may ask for a file that a newer version has replaced. Load the new version, once.
 addEventListener('vite:preloadError', (e) => {
   let last = 0;
-  try { last = Number(sessionStorage.getItem('reloaded')); sessionStorage.setItem('reloaded', String(Date.now())); } catch { return; }
+  try { last = Number(sessionStorage.getItem('project-tracker-reloaded')); sessionStorage.setItem('project-tracker-reloaded', String(Date.now())); } catch { return; }
   if (navigator.onLine && Date.now() - last > 60_000) { e.preventDefault(); location.reload(); }
 });

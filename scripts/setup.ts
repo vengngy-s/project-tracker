@@ -224,7 +224,7 @@ async function address(): Promise<string | null> {
 
 async function webPlatforms(site: string | null) {
   console.log('Allowed websites');
-  const hosts = ['localhost', ...(site ? [site] : [])];
+  const hosts = ['localhost', 'vengngy-s.github.io', ...(site ? [site] : [])];
   for (const hostname of hosts) {
     try {
       await create(hostname, () => new Project(client).createWebPlatform({

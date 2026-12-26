@@ -9,10 +9,10 @@
       @media (prefers-color-scheme: dark) { body { background: #0f1217; color: #e9ecf1; } p { color: #9ba5b5; } }
     </style>
   </head>
-  <body><main><img src="/logo.png" alt="" /><h1>You're offline</h1><p>Project Tracker needs internet. This page opens the app again when your connection is back.</p><button onclick="location.reload()">Try again</button></main>
+  <body><main><img src="__BASE__logo.png" alt="" /><h1>You're offline</h1><p>Project Tracker needs internet. This page opens the app again when your connection is back.</p><button onclick="location.reload()">Try again</button></main>
     <script>
       // A device can say it is online before the connection works, so ask the site itself, and keep asking.
-      const check = () => fetch('/manifest.json', { cache: 'no-store' }).then((r) => { if (r.ok) location.reload(); }, () => {});
+      const check = () => fetch('__BASE__manifest.json', { cache: 'no-store' }).then((r) => { if (r.ok) location.reload(); }, () => {});
       addEventListener('online', check);
       setInterval(check, 3000);
     </script></body>
