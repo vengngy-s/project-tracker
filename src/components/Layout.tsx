@@ -31,7 +31,7 @@ export function Layout() {
       {open && <div className="fixed inset-0 z-20 bg-black/40 lg:hidden" onClick={() => setOpen(false)} />}
       <aside className={clsx('fixed inset-y-0 left-0 z-30 panel flex w-60 flex-col border-r bg-card text-fg transition-[width,translate,visibility] lg:sticky lg:top-0 lg:visible lg:h-dvh lg:translate-x-0', slim && 'lg:w-16', !open && 'invisible -translate-x-full')}>
         <div className="flex h-14 items-center gap-2.5 border-b px-3">
-          <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="h-8 w-10 shrink-0 rounded-lg bg-white object-contain p-0.5" /><span className={clsx('font-semibold whitespace-nowrap', slim && 'lg:hidden')}>Project Tracker</span>
+          <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className={clsx('h-9 w-auto shrink-0', slim && 'lg:h-7')} /><span className={clsx('font-semibold whitespace-nowrap', slim && 'lg:hidden')}>Project Tracker</span>
         </div>
         <nav className="grid gap-1 overflow-y-auto p-2.5" aria-label="Main">
           {links.map(({ to, label, icon: Icon }) => (
