@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><meta name="theme-color" content="#92d050" /><title>Offline · Project Tracker</title>
+    <style>
+      :root { color-scheme: light dark; } body { margin: 0; min-height: 100dvh; display: grid; place-items: center; font: 15px/1.5 system-ui, 'Segoe UI', sans-serif; background: #f6f7f9; color: #171b23; }
+      main { max-width: 22rem; padding: 1.5rem; text-align: center; } img { height: 72px; } h1 { font-size: 1.4rem; margin: 1rem 0 .25rem; } p { margin: 0 0 1.25rem; color: #5d6675; }
+      button { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: .55rem 1.1rem; background: #1f6fd6; color: #fff; cursor: pointer; }
+      @media (prefers-color-scheme: dark) { body { background: #0f1217; color: #e9ecf1; } p { color: #9ba5b5; } }
+    </style>
+  </head>
+  <body><main><img src="/logo.png" alt="" /><h1>You're offline</h1><p>Project Tracker needs internet. This page opens the app again when your connection is back.</p><button onclick="location.reload()">Try again</button></main>
+    <script>
+      // A device can say it is online before the connection works, so ask the site itself, and keep asking.
+      const check = () => fetch('/manifest.json', { cache: 'no-store' }).then((r) => { if (r.ok) location.reload(); }, () => {});
+      addEventListener('online', check);
+      setInterval(check, 3000);
+    </script></body>
+</html>

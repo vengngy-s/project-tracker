@@ -70,6 +70,13 @@ Copy `.env.example` to `.env`, fill it in, then run `npm install` and `npm run d
 ## Free plan limits
 Appwrite's free plan pauses a project after a week without activity and does not include backups. Check https://appwrite.io/pricing for current limits. Until you have backups, export your activities to Excel regularly.
 
+## Install it as an app
+
+- **Windows, Mac and Android (Chrome or Edge):** click **Install app** in the left panel.
+- **iPhone and iPad (Safari):** tap Share, then **Add to Home Screen**.
+
+The installed app is the live website in its own window, so it always has the latest version. It needs internet. No project data is stored for offline use: `public/sw.js` keeps only the "You're offline" page.
+
 ## How it is built
 
 | Folder | What it holds |

@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore, type FormEvent } from 'react';
 import { Button, Card, Field, Input, PageHeader, Select, Tag, useFeedback } from '../components/ui';
+import { InstallCard } from '../components/Install';
 import { account, call, message } from '../lib/api';
 import { useAuth, useData, useMe } from '../lib/data';
 import type { Lookup } from '../lib/types';
@@ -33,6 +34,7 @@ export default function Settings() {
           <Card className="p-5"><h2 className="mb-4 text-lg font-semibold">Appearance</h2>
             <Field label="Theme" className="max-w-xs">{(id) => <Select id={id} value={theme} options={[{ value: 'system', label: 'Same as my device' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]}
               onChange={(e) => setTheme(e.target.value as Theme)} />}</Field></Card>
+          <InstallCard />
           <Card className="p-5"><h2 className="mb-4 text-lg font-semibold">Password</h2>
             <form className="grid gap-4" onSubmit={run('password', async () => { await account.updatePassword({ password, oldPassword: old }); setOld(''); setPassword(''); }, 'Password changed')}>
               <Field label="Current password">{(id) => <Input id={id} type="password" required autoComplete="current-password" value={old} onChange={(e) => setOld(e.target.value)} />}</Field>

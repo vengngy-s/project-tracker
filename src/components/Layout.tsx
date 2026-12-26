@@ -5,6 +5,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { isDemo } from '../lib/api';
 import { useAuth, useData, useMe } from '../lib/data';
 import { ROLE_NAME } from '../lib/format';
+import { InstallButton, OfflineNotice } from './Install';
 import { currentTheme, setTheme, watchTheme } from '../theme';
 import { Alert, Button, Input, Loading } from './ui';
 
@@ -42,11 +43,13 @@ export function Layout() {
         </nav>
         <div className="mt-auto border-t p-2.5">
           <div className={clsx('px-3 py-2', slim && 'lg:hidden')}><p className="truncate font-medium">{me.name}</p><p className="text-xs text-muted-fg">{ROLE_NAME[me.role]}</p></div>
+          <InstallButton slim={slim} />
           <ThemeSwitch slim={slim} />
           <button onClick={() => signOut()} title="Sign out" className="flex h-9 w-full items-center gap-3 rounded-lg px-3 text-muted-fg hover:bg-muted hover:text-fg"><LogOut className="size-4.5 shrink-0" /><span className={clsx(slim && 'lg:hidden')}>Sign out</span></button>
         </div>
       </aside>
       <div className="min-w-0 flex-1">
+        <OfflineNotice />
         {isDemo && <p className="bg-soft px-4 py-1.5 text-center text-xs text-soft-fg">Demo with sample data. Changes are lost when you stop it.</p>}
         <div className="sticky top-0 z-10 flex h-14 items-center gap-2 border-b bg-card px-3 sm:px-5">
           <button className="rounded-md p-2 hover:bg-muted lg:hidden" aria-label={open ? 'Close menu' : 'Open menu'} onClick={() => setOpen(!open)}>{open ? <X className="size-5" /> : <Menu className="size-5" />}</button>
